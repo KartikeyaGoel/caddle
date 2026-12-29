@@ -1,0 +1,4 @@
+# A tool coming straight down along z reaches every upward surface: nothing is above it.
+require every p q:
+  z(n(p)) > 0 and z(n(p))^2 > 0.0001 * dot(n(p), n(p)) implies
+  (x(q) - x(p))^2 + (y(q) - y(p))^2 > (0.001 mm)^2 or z(q) < z(p) + 0.01 mm

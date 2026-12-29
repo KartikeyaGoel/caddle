@@ -1,0 +1,13 @@
+# Body 6 (12 teeth) turns by 5 f and body 5 (60 teeth) back by 1 f, through one whole tooth: a moving zigzag line stays between them. Body 6 is shaved by 0.05 mm all over.
+require every t from -0.02671 to 0.02671: let q = t^2: (every p on 6:
+  let r = (1 + q * (5 + q * (10 + q * (10 + q * (5 + q * (1)))))): let c = (1 + q * (-45 + q * (210 + q * (-210 + q * (45 + q * (-1)))))): let s = t * (10 + q * (-120 + q * (252 + q * (-120 + q * (10))))):
+  let a = x(p - 0.05 mm * unit(p)) - 3 mm: let b = y(p - 0.05 mm * unit(p)) - 0 mm:
+  let u = a * c - b * s + q^1 * (-150 mm + q * (600 mm + q * (-660 mm + q * (120 mm + q * (-6 mm))))):
+  let v = b * c + a * s + t * q^1 * (-500 mm + q * (506 mm + q * (-560 mm + q * (-20 mm + q * (20 mm + q * (10 mm)))))):
+  z(unit(p))^2 > 0.5 or u < -0.36 mm * r or u < 0.63 mm * r and ((v < -2.720992654 mm * r - 0.36397 * u and v > -3.562192654 mm * r + 0.36397 * u) or (v < -1.150196327 mm * r - 0.36397 * u and v > -1.991396327 mm * r + 0.36397 * u) or (v < 0.4206 mm * r - 0.36397 * u and v > -0.4206 mm * r + 0.36397 * u) or (v < 1.991396327 mm * r - 0.36397 * u and v > 1.150196327 mm * r + 0.36397 * u) or (v < 3.562192654 mm * r - 0.36397 * u and v > 2.720992654 mm * r + 0.36397 * u)))
+and (every p on 5:
+  let r = (1 + q * (1)): let c = (1 + q * (-1)): let s = t * (2):
+  let a = x(p) - 3 mm: let b = y(p) - 0 mm:
+  let u = a * c + b * s + q^1 * (30 mm):
+  let v = b * c - a * s + t * q^1 * (-20 mm + q * (10 mm)):
+  u > -0.36 mm * r and (u > 0.63 mm * r or (v > -2.720992654 mm * r - 0.36397 * u or v < -3.562192654 mm * r + 0.36397 * u) and (v > -1.150196327 mm * r - 0.36397 * u or v < -1.991396327 mm * r + 0.36397 * u) and (v > 0.4206 mm * r - 0.36397 * u or v < -0.4206 mm * r + 0.36397 * u) and (v > 1.991396327 mm * r - 0.36397 * u or v < 1.150196327 mm * r + 0.36397 * u) and (v > 3.562192654 mm * r - 0.36397 * u or v < 2.720992654 mm * r + 0.36397 * u)))

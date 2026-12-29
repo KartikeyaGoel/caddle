@@ -1,0 +1,261 @@
+-- Lower and upper bounds of a term, from bounds of the quantities in it.
+from Prim.Native.Nat use zero, ℕ, ◌+◌ as ◌+ₙ◌
+from geo.Poly use Poly, add, here, minus, mul, num, value, value-add, value-minus, value-mul
+from geo.Shape use Axis, Term, lit, meaning, minus_, of, plus, square, times
+from native.Bool use leb
+from reals.Field.CompleteField use OrderedField, neg, whole, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.Size use whole-add, whole_mono
+from reals.Field.Solve use algebra, fold-rat, follows, lin, over, reify, ◌&◌, ◌✕◌
+use reals.Field.FieldLaws as F
+use reals.Solver.Order as O
+from std.Bool use Bool, cond, false, true, and-eq-true_iff, ◌&&◌
+from std.Path use refl, sym, ◌≡◌
+
+abbrev pub Num : Type 0
+Num = Poly zero
+
+abbrev pub Range : Type 0
+Range = Num × Num
+
+-- for each quantity, a number below it and a number above it
+abbrev pub Hull : Type 0
+Hull = Axis → Range
+
+unfoldable pub less : Num → Num → Bool
+less (num a b) (num c d) = leb (a +ₙ d) (c +ₙ b)
+
+unfoldable pub big : Num → Num → Num
+big p q = cond (less p q) q p
+
+unfoldable pub small : Num → Num → Num
+small p q = cond (less p q) p q
+
+unfoldable pub product : Range → Range → Range
+product a b =
+    let p = mul a.0 b.0 in
+    let q = mul a.0 b.1 in
+    let r = mul a.1 b.0 in
+    let s = mul a.1 b.1 in
+    (small (small p q) (small r s), big (big p q) (big r s))
+
+-- a square is never negative
+unfoldable pub squared : Range → Range
+squared a = let p = product a a in (big (num 0 0) p.0, p.1)
+
+unfoldable pub range : Term → (ℕ → Hull) → Range
+range (of k a) h = h k a
+range (lit a b) h = (num a b, num a b)
+range (plus t u) h =
+    let a = range t h in
+    let b = range u h in (add a.0 b.0, add a.1 b.1)
+range (times t u) h = product (range t h) (range u h)
+range (minus_ t) h = let a = range t h in (minus a.1, minus a.0)
+range (square t) h = squared (range t h)
+
+-- every point the term speaks about is there
+unfoldable pub uses : (ℕ → Bool) → Term → Bool
+uses ok (of k a) = ok k
+uses ok (lit a b) = true
+uses ok (plus t u) = uses ok t && uses ok u
+uses ok (times t u) = uses ok t && uses ok u
+uses ok (minus_ t) = uses ok t
+uses ok (square t) = uses ok t
+
+mod _ {ℓ} {R : Type ℓ} ⦃𝓕 : OrderedField R⦄ where
+  abbrev pub worth : Num → R
+  worth p = value p here
+
+  abbrev pub Within : Range → R → Type 0
+  Within r v = (worth r.0 ≤ v) × (v ≤ worth r.1)
+
+  across : (a b c d : R) → a + d ≤ c + b → a - b ≤ c - d
+  across = over (algebra R) 4 _ λ ρ. simp reify λ h. lin h unfold follows in tt
+
+  across' : (a b c d : R) → c + b ≤ a + d → c - d ≤ a - b
+  across' = over (algebra R) 4 _ λ ρ. simp reify λ h. lin h unfold follows in tt
+
+  pub less_true : (p q : Num) → less p q ≡ true → worth p ≤ worth q
+  unfolding less value
+  less_true (num a b) (num c d) e =
+      let k : whole {R = R} a + whole d ≤ whole c + whole b =
+        rw (sym (whole-add a d), sym (whole-add c b)) (whole_mono R (a +ₙ d) (c +ₙ b) grind) in
+      across _ _ _ _ k
+
+  pub less_false : (p q : Num) → less p q ≡ false → worth q ≤ worth p
+  unfolding less value
+  less_false (num a b) (num c d) e =
+      let k : whole {R = R} c + whole b ≤ whole a + whole d =
+        rw (sym (whole-add a d), sym (whole-add c b)) (whole_mono R (c +ₙ b) (a +ₙ d) grind) in
+      across' _ _ _ _ k
+
+  pub big_left : (p q : Num) → worth p ≤ worth (big p q)
+  unfolding big
+  big_left p q = go (less p q) refl
+    where
+      go : (t : Bool) → less p q ≡ t → worth p ≤ worth (cond t q p)
+      go true e = less_true p q e
+      go false e = F.≤_refl _
+
+  pub big_right : (p q : Num) → worth q ≤ worth (big p q)
+  unfolding big
+  big_right p q = go (less p q) refl
+    where
+      go : (t : Bool) → less p q ≡ t → worth q ≤ worth (cond t q p)
+      go true e = F.≤_refl _
+      go false e = less_false p q e
+
+  big_least : (p q : Num) (v : R) → worth p ≤ v → worth q ≤ v → worth (big p q) ≤ v
+  unfolding big
+  big_least p q v h k = go (less p q)
+    where
+      go : (t : Bool) → worth (cond t q p) ≤ v
+      go true = k
+      go false = h
+
+  small_left : (p q : Num) → worth (small p q) ≤ worth p
+  unfolding small
+  small_left p q = go (less p q) refl
+    where
+      go : (t : Bool) → less p q ≡ t → worth (cond t p q) ≤ worth p
+      go true e = F.≤_refl _
+      go false e = less_false p q e
+
+  small_right : (p q : Num) → worth (small p q) ≤ worth q
+  unfolding small
+  small_right p q = go (less p q) refl
+    where
+      go : (t : Bool) → less p q ≡ t → worth (cond t p q) ≤ worth q
+      go true e = less_true p q e
+      go false e = F.≤_refl _
+
+  -- ---- x between a and b, y between c and d
+  up1 : (b c d x y M : R) → x ≤ b → y ≤ d → 𝟘 ≤ y → 𝟘 ≤ b → b * d ≤ M → x * y ≤ M
+  up1 =
+      over (algebra R) 6 _
+        λ ρ. simp (reify, fold-rat ρ)
+          λ h k p q m. lin (m & (h ✕ p) & (k ✕ q)) unfold follows in tt
+
+  up2 : (b c d x y M : R) → x ≤ b → c ≤ y → 𝟘 ≤ y → b ≤ 𝟘 → b * c ≤ M → x * y ≤ M
+  up2 =
+      over (algebra R) 6 _
+        λ ρ. simp (reify, fold-rat ρ)
+          λ h k p q m. lin (m & (h ✕ p) & (k ✕ q)) unfold follows in tt
+
+  up3 : (a c d x y M : R) → a ≤ x → y ≤ d → y ≤ 𝟘 → 𝟘 ≤ a → a * d ≤ M → x * y ≤ M
+  up3 =
+      over (algebra R) 6 _
+        λ ρ. simp (reify, fold-rat ρ)
+          λ h k p q m. lin (m & (h ✕ p) & (k ✕ q)) unfold follows in tt
+
+  up4 : (a c d x y M : R) → a ≤ x → c ≤ y → y ≤ 𝟘 → a ≤ 𝟘 → a * c ≤ M → x * y ≤ M
+  up4 =
+      over (algebra R) 6 _
+        λ ρ. simp (reify, fold-rat ρ)
+          λ h k p q m. lin (m & (h ✕ p) & (k ✕ q)) unfold follows in tt
+
+  at_most : (a b c d x y M : R)
+      → a ≤ x → x ≤ b → c ≤ y → y ≤ d
+      → a * c ≤ M → a * d ≤ M → b * c ≤ M → b * d ≤ M
+      → x * y ≤ M
+  at_most a b c d x y M ax xb cy yd ac ad bc bd =
+      O.≤_cases (algebra R) 𝟘 y
+        (λ p. O.≤_cases (algebra R) 𝟘 b
+          (λ q. up1 b c d x y M xb yd p q bd)
+          (λ q. up2 b c d x y M xb cy p q bc))
+        (λ p. O.≤_cases (algebra R) 𝟘 a
+          (λ q. up3 a c d x y M ax yd p q ad)
+          (λ q. up4 a c d x y M ax cy p q ac))
+
+  flip : (u v : R) → u ≤ v → neg v ≤ neg u
+  flip = over (algebra R) 2 _ λ ρ. simp reify λ h. lin h unfold follows in tt
+
+  flip_mul : (u v m : R) → m ≤ u * v → u * neg v ≤ neg m
+  flip_mul = over (algebra R) 3 _ λ ρ. simp reify λ h. lin h unfold follows in tt
+
+  unflip : (x y m : R) → x * neg y ≤ neg m → m ≤ x * y
+  unflip = over (algebra R) 3 _ λ ρ. simp reify λ h. lin h unfold follows in tt
+
+  at_least : (a b c d x y m : R)
+      → a ≤ x → x ≤ b → c ≤ y → y ≤ d
+      → m ≤ a * c → m ≤ a * d → m ≤ b * c → m ≤ b * d
+      → m ≤ x * y
+  at_least a b c d x y m ax xb cy yd ac ad bc bd =
+      unflip x y m
+        (at_most a b (neg d) (neg c) x (neg y) (neg m) ax xb (flip y d yd) (flip c y cy)
+          (flip_mul a d m ad) (flip_mul a c m ac) (flip_mul b d m bd) (flip_mul b c m bc))
+
+  pub product_sound : (a b : Range) (x y : R) → Within a x → Within b y → Within (product a b) (x * y)
+  unfolding product
+  product_sound a b x y p q =
+      let e : (u v : Num) → worth (mul u v) ≡ worth u * worth v = λ u v. value-mul u v here in
+      let A = mul a.0 b.0 in
+      let B = mul a.0 b.1 in
+      let C = mul a.1 b.0 in
+      let D = mul a.1 b.1 in
+      let le : (u v w : R) → u ≤ v → v ≤ w → u ≤ w = F.≤_trans in
+      let m = small (small A B) (small C D) in
+      let M = big (big A B) (big C D) in
+      let mA : worth m ≤ worth A = le _ _ _ (small_left (small A B) (small C D)) (small_left A B) in
+      let mB : worth m ≤ worth B = le _ _ _ (small_left (small A B) (small C D)) (small_right A B) in
+      let mC : worth m ≤ worth C = le _ _ _ (small_right (small A B) (small C D)) (small_left C D) in
+      let mD : worth m ≤ worth D = le _ _ _ (small_right (small A B) (small C D)) (small_right C D) in
+      let AM : worth A ≤ worth M = le _ _ _ (big_left A B) (big_left (big A B) (big C D)) in
+      let BM : worth B ≤ worth M = le _ _ _ (big_right A B) (big_left (big A B) (big C D)) in
+      let CM : worth C ≤ worth M = le _ _ _ (big_left C D) (big_right (big A B) (big C D)) in
+      let DM : worth D ≤ worth M = le _ _ _ (big_right C D) (big_right (big A B) (big C D)) in
+      ( at_least (worth a.0) (worth a.1) (worth b.0) (worth b.1) x y (worth m) p.0 p.1 q.0 q.1
+          (rw (sym (e a.0 b.0)) mA) (rw (sym (e a.0 b.1)) mB)
+          (rw (sym (e a.1 b.0)) mC) (rw (sym (e a.1 b.1)) mD)
+      , at_most (worth a.0) (worth a.1) (worth b.0) (worth b.1) x y (worth M) p.0 p.1 q.0 q.1
+          (rw (sym (e a.0 b.0)) AM) (rw (sym (e a.0 b.1)) BM)
+          (rw (sym (e a.1 b.0)) CM) (rw (sym (e a.1 b.1)) DM)
+      )
+
+  pub sum_low : (a b x y : R) → a ≤ x → b ≤ y → a + b ≤ x + y
+  sum_low = over (algebra R) 4 _ λ ρ. simp reify λ h k. lin (h & k) unfold follows in tt
+
+  square_low : (x : R) → 𝟘 ≤ x * x
+  square_low x =
+      O.≤_cases (algebra R) 𝟘 x
+        (λ h. over (algebra R) 1 (λ x. 𝟘 ≤ x → 𝟘 ≤ x * x)
+          (λ ρ. simp (reify, fold-rat ρ) λ h. lin (h ✕ h) unfold follows in tt) x h)
+        (λ h. over (algebra R) 1 (λ x. x ≤ 𝟘 → 𝟘 ≤ x * x)
+          (λ ρ. simp (reify, fold-rat ρ) λ h. lin (h ✕ h) unfold follows in tt) x h)
+
+  zero_num : worth (num 0 0) ≤ 𝟘 {R = R}
+  unfolding value
+  zero_num = rw (F.add-neg (whole {R = R} 0)) (F.≤_refl _)
+
+  pub squared_sound : (a : Range) (x : R) → Within a x → Within (squared a) (x * x)
+  unfolding squared
+  squared_sound a x p =
+      let q = product_sound a a x x p p in
+      (big_least (num 0 0) (product a a).0 (x * x)
+        (F.≤_trans _ _ _ zero_num (square_low x)) q.0, q.1)
+
+  lit_sound : (a b : ℕ) → Within (num a b, num a b) (whole {R = R} a - whole b)
+  unfolding value
+  lit_sound a b = (F.≤_refl _, F.≤_refl _)
+
+  pub range_sound : (t : Term) (ok : ℕ → Bool) (h : ℕ → Hull) (s : ℕ → Axis → R)
+      → uses ok t ≡ true
+      → ((k : ℕ) → ok k ≡ true → (a : Axis) → Within (h k a) (s k a))
+      → Within (range t h) (meaning t s)
+  unfolding range meaning uses
+  range_sound (of k a) ok h s e w = w k e a
+  range_sound (lit a b) ok h s e w = lit_sound a b
+  range_sound (plus t u) ok h s e w =
+      let both = (and-eq-true_iff _ _).0 e in
+      let p = range_sound t ok h s both.0 w in
+      let q = range_sound u ok h s both.1 w in
+      ( rw (value-add (range t h).0 (range u h).0 here) (sum_low _ _ _ _ p.0 q.0)
+      , rw (value-add (range t h).1 (range u h).1 here) (sum_low _ _ _ _ p.1 q.1) )
+  range_sound (times t u) ok h s e w =
+      let both = (and-eq-true_iff _ _).0 e in
+      product_sound (range t h) (range u h) _ _
+        (range_sound t ok h s both.0 w) (range_sound u ok h s both.1 w)
+  range_sound (minus_ t) ok h s e w =
+      let p = range_sound t ok h s e w in
+      ( rw (value-minus (range t h).1 here) (flip _ _ p.1)
+      , rw (value-minus (range t h).0 here) (flip _ _ p.0) )
+  range_sound (square t) ok h s e w = squared_sound (range t h) _ (range_sound t ok h s e w)

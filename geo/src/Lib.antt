@@ -1,0 +1,7 @@
+-- Proofs about shapes, over the real numbers.
+pub mod Poly
+pub mod Box
+pub mod Shape
+pub mod Range
+pub mod Slant
+pub mod Prove

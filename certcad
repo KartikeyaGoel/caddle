@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""Prove or disprove a requirement about the solids in a STEP file.
+  certcad PART.step                    what is in the file: body numbers, names, sizes, volumes
+  certcad PART.step CLAIM.req [SECS]   find a proof of each claim, or of its opposite, and have the logic check it
+  KEEP=proof.antt keeps the proof.
+Exit status: 0 every claim proven and accepted, 2 the opposite of a claim proven and accepted, 3 not settled."""
+import hashlib, json, os, subprocess, sys
+ROOT = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, f"{ROOT}/tools")
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"): sys.exit(__doc__)
+    part = os.path.abspath(sys.argv[1]); os.makedirs(f"{ROOT}/work/user", exist_ok=True)
+    out = f"{ROOT}/work/user/{hashlib.sha256(open(part, 'rb').read()).hexdigest()[:16]}"        # read once for each content of a file
+    if not os.path.exists(out + ".json"):
+        try: import strangers, step
+        except ModuleNotFoundError as e: sys.exit(f"{e}. Run  conda activate certcad  first (README.md, Install)")
+        r = strangers.read(part, out + ".txt")
+        try: r["names"] = step.names(part)
+        except ValueError: r["names"] = []
+        json.dump(r, open(out + ".json", "w"))
+    r = json.load(open(out + ".json"))
+    if "error" in r: sys.exit(f"cannot read {part}: {r['error']}")
+    if r["loose"]: print(f"note: {r['loose']} faces belong to no solid and are not checked")
+    for b, name in zip(r["bodies"], r["names"] or [""] * len(r["bodies"])):
+        if "refused" in b: print(f"REFUSED a solid ({name or 'no name'}, {b['faces']} faces): {b['refused']}. No claim can be made about it")
+        elif len(sys.argv) == 2:
+            size = ", ".join(f"{c} {l:.3f} to {h:.3f}" for c, l, h in zip("xyz", b["box"][:3], b["box"][3:]))
+            print(f"body {b['n']}: {name or 'no name'}, {b['faces']} faces, {size} mm, about {b['volume']:.6g} mm^3" + (f"; its faces miss each other by up to {b['gap']:.4f} mm" if b["gap"] > 0.001 else ""))
+    if len(sys.argv) == 2: return
+    q = subprocess.run(["sh", f"{ROOT}/geo/check.sh", out + ".txt", os.path.abspath(sys.argv[2]), *(sys.argv[3:4] or ["30"])], capture_output=True, text=True)
+    said = q.stdout + q.stderr; print(said.rstrip())
+    sys.exit(3 if "logic: ACCEPTED" not in said or "UNPROVEN" in said or "by a spot only" in said else 2 if ": FAIL" in said else 0)
+
+
+if __name__ == "__main__": main()

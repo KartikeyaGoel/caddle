@@ -1,0 +1,2 @@
+# There is a flat spot on top: some point at z = 20 that faces up; and none higher than it.
+require some p: z(p) > 19.999 mm and z(n(p))^2 > 0.99 * dot(n(p), n(p)) and every q: z(q) < z(p) + 0.01 mm

@@ -1,0 +1,2 @@
+# The teeth are at least 0.04 mm apart as drawn.
+require every p on 1: every q on 2: (x(p) - x(q))^2 + (y(p) - y(q))^2 > (0.04 mm)^2

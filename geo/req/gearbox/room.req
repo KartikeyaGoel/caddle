@@ -1,0 +1,7 @@
+# At any angle each gear stays 2.9 mm clear of the housing's walls, 4.9 mm of its floor and 4.9 mm of the lid.
+require every p on 1: x(p)^2 + y(p)^2 < (22.01 mm)^2
+require every p on 2: (x(p) - 50 mm)^2 + y(p)^2 < (32.01 mm)^2
+require every q on 5: z(q) < 0.001 mm or (x(q)^2 + y(q)^2 > (24.91 mm)^2 and (x(q) - 50 mm)^2 + y(q)^2 > (34.91 mm)^2)
+require every p on 1: 4.99 mm < z(p) < 15.01 mm
+require every p on 2: 4.99 mm < z(p) < 15.01 mm
+require every q on 6: z(q) > 20.09 mm

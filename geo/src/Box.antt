@@ -1,0 +1,277 @@
+-- One rule for every requirement. A requirement is a list of polynomials, one of which has to
+-- be positive at each point of a box. A proof is a tree: cut the box in two along a variable,
+-- or name the polynomial that is positive on all of it.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌ as ◌+ₙ◌, ◌-◌ as ◌-ₙ◌, ◌≤◌ as ◌≤ₙ◌
+from geo.Poly use Point, Poly, add, at, cons, here, map, nil, none, num, scale, value, value-add, value-none, value-scale
+from native.Bool use leb, ltb
+from reals.Field.CompleteField use OrderedField, neg, whole, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.Solve use algebra, alike, fold-rat, follows, lin, over, reify, ring, ◌&◌, ◌✕◌
+use reals.Field.FieldLaws as F
+from reals.Field.Size use whole-add, whole_mono, whole_nonneg
+from reals.Field.Strict use zero-lt-one
+use reals.Rational.RatLaws as Q
+use reals.Solver.Order as O
+from std.Bool use Bool, cond, false, true, and-eq-true_iff, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌≡◌
+
+-- the box: variable k runs from 0 to its size
+pub data Box : ℕ → Type 0 where
+  one : Box zero
+  by : {n : ℕ} → ℕ → Box n → Box (suc n)
+
+pub data Proof : Type 0 where
+  -- polynomial number i is positive here
+  use_ : ℕ → Proof
+  -- variable k: from 0 to h, and from h on
+  cut : (k h : ℕ) → Proof → Proof → Proof
+
+-- p, as a function of the distance past h
+unfoldable pub shift₀ : {n : ℕ} → ℕ → Poly (suc n) → Poly (suc n)
+shift₀ h nil = nil
+shift₀ h (cons p q) = add (cons p nil) (add (scale h (shift₀ h q)) (cons (none _) (shift₀ h q)))
+
+unfoldable pub shift : {n : ℕ} → (k h : ℕ) → Poly n → Poly n
+shift k h (num a b) = num a b
+shift {n = suc n} zero h p = shift₀ h p
+shift {n = suc n} (suc k) h p = map (shift k h) p
+
+-- min 0 (a - b)
+unfoldable pub under : Poly zero → Poly zero
+under (num a b) = cond (leb b a) (num 0 0) (num a b)
+
+-- no value of p on the box is less than this number
+unfoldable pub low : {n : ℕ} → Box n → Poly n → Poly zero
+low one (num a b) = num a b
+low (by l b) nil = num 0 0
+low (by l b) (cons p q) = add (low b p) (scale l (under (low (by l b) q)))
+
+unfoldable pub positive : Poly zero → Bool
+positive (num a b) = ltb b a
+
+unfoldable pub size : {n : ℕ} → ℕ → Box n → ℕ
+size k one = 0
+size zero (by l b) = l
+size (suc k) (by l b) = size k b
+
+unfoldable pub resize : {n : ℕ} → ℕ → ℕ → Box n → Box n
+resize k l one = one
+resize zero l (by m b) = by l b
+resize (suc k) l (by m b) = by m (resize k l b)
+
+unfoldable pub nth : {n : ℕ} → List (Poly n) → ℕ → Poly n
+nth [] i = none _
+nth (p ∷ ps) zero = p
+nth (p ∷ ps) (suc i) = nth ps i
+
+unfoldable pub shifts : {n : ℕ} → (k h : ℕ) → List (Poly n) → List (Poly n)
+shifts k h [] = []
+shifts k h (p ∷ ps) = shift k h p ∷ shifts k h ps
+
+unfoldable pub check : {n : ℕ} → Box n → List (Poly n) → Proof → Bool
+check b ps (use_ i) = positive (low b (nth ps i))
+check b ps (cut k h x y) =
+    check (resize k h b) ps x && check (resize k (size k b -ₙ h) b) (shifts k h ps) y
+
+mod _ {ℓ} {R : Type ℓ} ⦃𝓕 : OrderedField R⦄ where
+  abbrev pub Inside : {n : ℕ} → Box n → Point R n → Type 0
+  Inside one here = Unit {0}
+  Inside (by l b) (at x r) = (𝟘 ≤ x) × (x ≤ whole l) × Inside b r
+
+  -- every polynomial of the list fails at r
+  abbrev pub Fail : {n : ℕ} → List (Poly n) → Point R n → Type 0
+  Fail [] r = Unit {0}
+  Fail (p ∷ ps) r = (value p r ≤ 𝟘) × Fail ps r
+
+  -- ---- moving a point along variable k
+  unfoldable pub move : {n : ℕ} → ℕ → R → Point R n → Point R n
+  move k h here = here
+  move zero h (at x r) = at (h + x) r
+  move (suc k) h (at x r) = at x (move k h r)
+
+  unfoldable pub coordinate : {n : ℕ} → ℕ → Point R n → R
+  coordinate k here = 𝟘
+  coordinate zero (at x r) = x
+  coordinate (suc k) (at x r) = coordinate k r
+
+  there_and_back : (h x : R) → h + (neg h + x) ≡ x
+  there_and_back = over (algebra R) 2 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+
+  pub move-move : {n : ℕ} (k : ℕ) (h : R) (r : Point R n) → move k h (move k (neg h) r) ≡ r
+  unfolding move
+  move-move k h here = refl
+  move-move zero h (at x r) = ap (λ y. at y r) (there_and_back h x)
+  move-move (suc k) h (at x r) = ap (at x) (move-move k h r)
+
+  shift_step : (p h x q : R) → p + x * 𝟘 + (h * q + (𝟘 + x * q)) ≡ p + (h + x) * q
+  shift_step = over (algebra R) 4 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+
+  value-shift₀ : {n : ℕ} (h : ℕ) (p : Poly (suc n)) (x : R) (r : Point R n)
+      → value (shift₀ h p) (at x r) ≡ value p (at (whole h + x) r)
+  unfolding value shift₀
+  value-shift₀ h nil x r = refl
+  value-shift₀ h (cons p q) x r =
+      rw (value-add (cons p nil) (add (scale h (shift₀ h q)) (cons (none _) (shift₀ h q))) (at x r),
+          value-add (scale h (shift₀ h q)) (cons (none _) (shift₀ h q)) (at x r),
+          value-scale h (shift₀ h q) (at x r),
+          value-none r,
+          value-shift₀ h q x r)
+        (shift_step _ _ _ _)
+
+  value-map : {n : ℕ} (f : Poly n → Poly n) (x : R) (r t : Point R n)
+      → ((c : Poly n) → value (f c) r ≡ value c t)
+      → (s : Poly (suc n)) → value (map f s) (at x r) ≡ value s (at x t)
+  unfolding value map
+  value-map f x r t h nil = refl
+  value-map f x r t h (cons c s) = rw (h c, value-map f x r t h s) refl
+
+  pub value-shift : {n : ℕ} (k h : ℕ) (p : Poly n) (r : Point R n)
+      → value (shift k h p) r ≡ value p (move k (whole h) r)
+  unfolding value shift move
+  value-shift k h (num a b) here = refl
+  value-shift {n = suc n} zero h nil (at x r) = value-shift₀ h nil x r
+  value-shift {n = suc n} zero h (cons p q) (at x r) = value-shift₀ h (cons p q) x r
+  value-shift {n = suc n} (suc k) h nil (at x r) =
+      value-map (shift k h) x r (move k (whole h) r) (λ c. value-shift k h c r) nil
+  value-shift {n = suc n} (suc k) h (cons p q) (at x r) =
+      value-map (shift k h) x r (move k (whole h) r) (λ c. value-shift k h c r) (cons p q)
+
+  -- ---- the lower bound
+  below : (p u q l x v w : R)
+      → 𝟘 ≤ x
+      → x ≤ l
+      → u ≤ 𝟘
+      → u ≤ q
+      → p ≤ v
+      → q ≤ w
+      → p + l * u ≤ v + x * w
+  below =
+      over (algebra R) 7 _
+        λ ρ. simp (reify, fold-rat ρ)
+          λ x0 xl u0 uq pv qw.
+            lin (pv & (xl ✕ u0) & (x0 ✕ uq) & (x0 ✕ qw)) unfold follows in tt
+
+  gap : (a b : R) → b ≤ a → 𝟘 - 𝟘 ≤ a - b
+  gap = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) λ h. lin h unfold follows in tt
+
+  gap' : (a b : R) → a ≤ b → a - b ≤ 𝟘
+  gap' = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) λ h. lin h unfold follows in tt
+
+  under_sound : (p : Poly zero) → (value (under p) here ≤ 𝟘 {R = R}) × (value (under p) here ≤ value {R = R} p here)
+  unfolding value under
+  under_sound (num a b) = go (leb b a) refl
+    where
+      go : (t : Bool) → leb b a ≡ t
+          → (value (cond t (num 0 0) (num a b)) here ≤ 𝟘 {R = R})
+            × (value (cond t (num 0 0) (num a b)) here ≤ value {R = R} (num a b) here)
+      go true e = (gap' _ _ (F.≤_refl _), gap _ _ (whole_mono R b a grind))
+      go false e = (gap' _ _ (whole_mono R a b grind), F.≤_refl _)
+
+  pub low_sound : {n : ℕ} (b : Box n) (p : Poly n) (r : Point R n)
+      → Inside b r → value (low b p) here ≤ value p r
+  unfolding value low
+  low_sound one (num a b) here i = F.≤_refl _
+  low_sound (by l b) nil (at x r) i = gap' _ _ (F.≤_refl _)
+  low_sound (by l b) (cons p q) (at x r) i =
+      let w = low (by l b) q in
+      rw (value-add (low b p) (scale l (under w)) here, value-scale l (under w) here)
+        (below _ _ _ _ _ _ _ i.0 i.1 (under_sound w).0 (under_sound w).1
+          (low_sound b p r i.2) (low_sound (by l b) q (at x r) i))
+
+  -- ---- the two halves
+  pub half_low : {n : ℕ} (k h : ℕ) (b : Box n) (r : Point R n)
+      → Inside b r → coordinate k r ≤ whole h → Inside (resize k h b) r
+  unfolding coordinate resize
+  half_low k h one here i c = tt
+  half_low zero h (by l b) (at x r) i c = (i.0, c, i.2)
+  half_low (suc k) h (by l b) (at x r) i c = (i.0, i.1, half_low k h b r i.2 c)
+
+  past : (h x l d : R) → h ≤ x → x ≤ l → l ≤ h + d → (𝟘 ≤ neg h + x) × (neg h + x ≤ d)
+  past =
+      over (algebra R) 4 _
+        λ ρ. simp (reify, fold-rat ρ)
+          λ a b c. (lin a unfold follows in tt, lin (b & c) unfold follows in tt)
+
+  pub half_high : {n : ℕ} (k h : ℕ) (b : Box n) (r : Point R n)
+      → Inside b r → whole h ≤ coordinate k r
+      → Inside (resize k (size k b -ₙ h) b) (move k (neg (whole h)) r)
+  unfolding coordinate resize size move
+  half_high k h one here i c = tt
+  half_high zero h (by l b) (at x r) i c =
+      let d : whole {R = R} l ≤ whole h + whole (l -ₙ h) =
+        rw (sym (whole-add h (l -ₙ h))) (whole_mono R l (h +ₙ (l -ₙ h)) omega) in
+      let e = past _ _ _ _ c i.1 d in
+      (e.0, e.1, i.2)
+  half_high (suc k) h (by l b) (at x r) i c = (i.0, i.1, half_high k h b r i.2 c)
+
+  -- ---- and back: a point of a half is a point of the box
+  pub from_low : {n : ℕ} (k h : ℕ) (b : Box n) (r : Point R n)
+      → h ≤ₙ size k b → Inside (resize k h b) r → Inside b r
+  unfolding resize size
+  from_low k h one here e i = tt
+  from_low zero h (by l b) (at x r) e i = (i.0, F.≤_trans _ _ _ i.1 (whole_mono R h l e), i.2)
+  from_low (suc k) h (by l b) (at x r) e i = (i.0, i.1, from_low k h b r e i.2)
+
+  onward : (h x l d : R) → 𝟘 ≤ h → 𝟘 ≤ x → x ≤ d → h + d ≤ l → (𝟘 ≤ h + x) × (h + x ≤ l)
+  onward =
+      over (algebra R) 4 _
+        λ ρ. simp (reify, fold-rat ρ)
+          λ a b c d. (lin (a & b) unfold follows in tt, lin (c & d) unfold follows in tt)
+
+  pub from_high : {n : ℕ} (k h : ℕ) (b : Box n) (r : Point R n)
+      → h ≤ₙ size k b → Inside (resize k (size k b -ₙ h) b) r → Inside b (move k (whole h) r)
+  unfolding resize size move
+  from_high k h one here e i = tt
+  from_high zero h (by l b) (at x r) e i =
+      let d : whole {R = R} h + whole (l -ₙ h) ≤ whole l =
+        rw (sym (whole-add h (l -ₙ h))) (whole_mono R (h +ₙ (l -ₙ h)) l omega) in
+      let g = onward _ _ _ _ (whole_nonneg R h) i.0 i.1 d in
+      (g.0, g.1, i.2)
+  from_high (suc k) h (by l b) (at x r) e i = (i.0, i.1, from_high k h b r e i.2)
+
+  unfoldable pub origin : (n : ℕ) → Point R n
+  origin zero = here
+  origin (suc n) = at 𝟘 (origin n)
+
+  pub origin_inside : {n : ℕ} (b : Box n) → Inside b (origin n)
+  unfolding origin
+  origin_inside one = tt
+  origin_inside (by l b) = (F.≤_refl _, whole_nonneg R l, origin_inside b)
+
+  fail_shift : {n : ℕ} (k h : ℕ) (ps : List (Poly n)) (r : Point R n)
+      → Fail ps (move k (whole h) r) → Fail (shifts k h ps) r
+  unfolding shifts
+  fail_shift k h [] r f = tt
+  fail_shift k h (p ∷ ps) r f = (rw (value-shift k h p r) f.0, fail_shift k h ps r f.1)
+
+  fail_nth : {n : ℕ} (ps : List (Poly n)) (i : ℕ) (r : Point R n) → Fail ps r → value (nth ps i) r ≤ 𝟘
+  unfolding nth
+  fail_nth [] i r f = rw (value-none r) (F.≤_refl _)
+  fail_nth (p ∷ ps) zero r f = f.0
+  fail_nth (p ∷ ps) (suc i) r f = fail_nth ps i r f.1
+
+  pub one-zero : ¬ (𝟙 {R = R} ≤ 𝟘)
+  one-zero h = F.not-≤_of_< _ _ (zero-lt-one R) h
+
+  gap_pos : (a b : R) → a - b ≤ 𝟘 → a ≤ b
+  gap_pos = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) λ h. lin h unfold follows in tt
+
+  pub positive_sound : (p : Poly zero) → positive p ≡ true → ¬ (value {R = R} p here ≤ 𝟘)
+  unfolding value positive
+  positive_sound (num a b) e h =
+      let k : a ≤ₙ b = Q.nat_reflects a b (F.rat_reflects R _ _ (gap_pos _ _ h)) in
+      grind
+
+  -- An accepted proof is right: at no point of the box do all the polynomials fail.
+  pub sound : {n : ℕ} (b : Box n) (ps : List (Poly n)) (c : Proof)
+      → check b ps c ≡ true → (r : Point R n) → Inside b r → ¬ Fail ps r
+  unfolding check
+  sound b ps (use_ i) e r s f =
+      positive_sound (low b (nth ps i)) e (F.≤_trans _ _ _ (low_sound b (nth ps i) r s) (fail_nth ps i r f))
+  sound b ps (cut k h x y) e r s f =
+      let both = (and-eq-true_iff _ _).0 e in
+      one-zero (O.≤_cases (algebra R) (coordinate k r) (whole h)
+        (λ c. absurd (sound (resize k h b) ps x both.0 r (half_low k h b r s c) f))
+        (λ c. absurd (sound (resize k (size k b -ₙ h) b) (shifts k h ps) y both.1
+          (move k (neg (whole h)) r) (half_high k h b r s c)
+          (fail_shift k h ps _ (subst (Fail ps) (sym (move-move k (whole h) r)) f)))))

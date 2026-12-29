@@ -1,0 +1,3 @@
+# Steel gears at 7.85 g per 1000 mm^3: together under 350 g.
+require total V = dot(p, area(p)) / 3 over p on 1: total W = dot(q, area(q)) / 3 over q on 2:
+  0.00785 * (V + W) < 350 mm^3

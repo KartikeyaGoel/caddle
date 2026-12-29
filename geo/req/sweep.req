@@ -1,0 +1,2 @@
+# A 4 mm ball slid along the axis of the hole touches nothing.
+require every t from -10 mm to 30 mm: every p: let d = p - (20 mm, 7 mm, t): dot(d, d) > (4 mm)^2

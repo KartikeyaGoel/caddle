@@ -1,0 +1,11 @@
+# The teeth never come closer than 0.04 mm while the gears turn through one tooth.
+# Bodies 1 and 2 turn by 3f and -2f (20 and 30 teeth) about x = 0 and x = 50 mm.
+# t = tan(f / 2), so every sine and cosine is a polynomial over a power of w. 3f runs over 18.4 degrees.
+require every t from -0.027 to 0.027: every p on 1: every q on 2:
+  let w = 1 + t^2: let c = 1 - t^2: let s = 2 * t:
+  let c3 = c^3 - 3 * c * s^2: let s3 = 3 * c^2 * s - s^3:
+  let c2 = c^2 - s^2: let s2 = 2 * c * s:
+  let a = x(q) - 50 mm:
+  let u = x(p) * c3 - y(p) * s3 - (a * c2 + y(q) * s2) * w - 50 mm * w^3:
+  let v = x(p) * s3 + y(p) * c3 - (y(q) * c2 - a * s2) * w:
+  u^2 + v^2 > (0.04 mm)^2 * w^6

@@ -1,0 +1,46 @@
+# Nothing in the gearbox touches what it should not, at any angle. Bodies: 1 sun, 2 ring, 3 carrier, 4-6 planets, 7 rear cover, 8 front cover, 9-14 bolts.
+# The sun's shaft has room all round in the front cover's bore, and the carrier's in the rear cover's.
+require every p on 1: x(p)^2 + y(p)^2 < (6.015 mm)^2 or z(p) < 12.1 mm
+require every q on 8: x(q)^2 + y(q)^2 > (6.015 mm)^2 and z(q) > 11.9 mm
+require every p on 3: x(p)^2 + y(p)^2 < (8.015 mm)^2 or z(p) > -7.1 mm
+require every q on 7: x(q)^2 + y(q)^2 > (8.015 mm)^2
+# Each planet has room all round on its pin.
+require every p on 4: (x(p) - 27 mm)^2 + (y(p) - 0 mm)^2 > (4.01 mm)^2 and (x(p) - 27 mm)^2 + (y(p) - 0 mm)^2 < (16 mm)^2
+require every p on 3: z(p) < -0.9 mm or (x(p) - 27 mm)^2 + (y(p) - 0 mm)^2 < (4.01 mm)^2 or (x(p) + 13.5 mm)^2 + (y(p) - 23.382686 mm)^2 < (4.01 mm)^2 or (x(p) + 13.5 mm)^2 + (y(p) + 23.382686 mm)^2 < (4.01 mm)^2
+require every p on 5: (x(p) + 13.5 mm)^2 + (y(p) - 23.382686 mm)^2 > (4.01 mm)^2 and (x(p) + 13.5 mm)^2 + (y(p) - 23.382686 mm)^2 < (16 mm)^2
+require every p on 6: (x(p) + 13.5 mm)^2 + (y(p) + 23.382686 mm)^2 > (4.01 mm)^2 and (x(p) + 13.5 mm)^2 + (y(p) + 23.382686 mm)^2 < (16 mm)^2
+# Whatever turns keeps clear of the housing.
+require every p on 3: z(p) < -6.9 mm or x(p)^2 + y(p)^2 < (36 mm)^2
+require every p on 3: z(p) < -0.9 mm or z(p) < 12.6 mm
+require every q on 7: z(q) < -8.9 mm or x(q)^2 + y(q)^2 > (43 mm)^2
+require every q on 8: z(q) > 13.9 mm or x(q)^2 + y(q)^2 > (43 mm)^2
+require every p on 1: z(p) > -0.1 mm
+require every p on 2: z(p) > -0.1 mm
+require every p on 4: z(p) > -0.1 mm
+require every p on 5: z(p) > -0.1 mm
+require every p on 6: z(p) > -0.1 mm
+# No bolt touches the hole it goes through: 0.05 mm at the least.
+require every p on 9: z(p) > 16.9 mm or (x(p) - 50.0 mm)^2 + (y(p) - 0.0 mm)^2 < (2.6 mm)^2
+require every q on 2: (x(q) - 50.0 mm)^2 + (y(q) - 0.0 mm)^2 > (2.65 mm)^2
+require every q on 7: (x(q) - 50.0 mm)^2 + (y(q) - 0.0 mm)^2 > (2.65 mm)^2
+require every q on 8: (x(q) - 50.0 mm)^2 + (y(q) - 0.0 mm)^2 > (2.65 mm)^2
+require every p on 10: z(p) > 16.9 mm or (x(p) - 25.0 mm)^2 + (y(p) - 43.30127 mm)^2 < (2.6 mm)^2
+require every q on 2: (x(q) - 25.0 mm)^2 + (y(q) - 43.30127 mm)^2 > (2.65 mm)^2
+require every q on 7: (x(q) - 25.0 mm)^2 + (y(q) - 43.30127 mm)^2 > (2.65 mm)^2
+require every q on 8: (x(q) - 25.0 mm)^2 + (y(q) - 43.30127 mm)^2 > (2.65 mm)^2
+require every p on 11: z(p) > 16.9 mm or (x(p) + 25.0 mm)^2 + (y(p) - 43.30127 mm)^2 < (2.6 mm)^2
+require every q on 2: (x(q) + 25.0 mm)^2 + (y(q) - 43.30127 mm)^2 > (2.65 mm)^2
+require every q on 7: (x(q) + 25.0 mm)^2 + (y(q) - 43.30127 mm)^2 > (2.65 mm)^2
+require every q on 8: (x(q) + 25.0 mm)^2 + (y(q) - 43.30127 mm)^2 > (2.65 mm)^2
+require every p on 12: z(p) > 16.9 mm or (x(p) + 50.0 mm)^2 + (y(p) - 0.0 mm)^2 < (2.6 mm)^2
+require every q on 2: (x(q) + 50.0 mm)^2 + (y(q) - 0.0 mm)^2 > (2.65 mm)^2
+require every q on 7: (x(q) + 50.0 mm)^2 + (y(q) - 0.0 mm)^2 > (2.65 mm)^2
+require every q on 8: (x(q) + 50.0 mm)^2 + (y(q) - 0.0 mm)^2 > (2.65 mm)^2
+require every p on 13: z(p) > 16.9 mm or (x(p) + 25.0 mm)^2 + (y(p) + 43.30127 mm)^2 < (2.6 mm)^2
+require every q on 2: (x(q) + 25.0 mm)^2 + (y(q) + 43.30127 mm)^2 > (2.65 mm)^2
+require every q on 7: (x(q) + 25.0 mm)^2 + (y(q) + 43.30127 mm)^2 > (2.65 mm)^2
+require every q on 8: (x(q) + 25.0 mm)^2 + (y(q) + 43.30127 mm)^2 > (2.65 mm)^2
+require every p on 14: z(p) > 16.9 mm or (x(p) - 25.0 mm)^2 + (y(p) + 43.30127 mm)^2 < (2.6 mm)^2
+require every q on 2: (x(q) - 25.0 mm)^2 + (y(q) + 43.30127 mm)^2 > (2.65 mm)^2
+require every q on 7: (x(q) - 25.0 mm)^2 + (y(q) + 43.30127 mm)^2 > (2.65 mm)^2
+require every q on 8: (x(q) - 25.0 mm)^2 + (y(q) + 43.30127 mm)^2 > (2.65 mm)^2

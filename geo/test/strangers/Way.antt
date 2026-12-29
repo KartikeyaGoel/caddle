@@ -1,0 +1,122 @@
+-- A WAY THROUGH. A ball of 7 mm radius can be carried through the part, from above it to below it,
+-- by a continuous motion that stays within the part's outline and never touches it.
+-- (Lengths are in millionths of a millimetre.)
+from geo.Facts1 use answer1, answer2
+from geo.Facts1_0 use body_0, piece0
+from geo.Facts1_Parts use body0, body1
+from geo.Poly use at, here, value
+from geo.Shape use six, Axis, OnTree, under_line, Site, Tree, Fact, fact, number, meaning, tree_at, x, y, z, nx, ny, nz
+from reals.Field.CompleteField use In, OrderedField, neg, whole, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌≤±◌
+from reals.Field.Solve use algebra, alike, decide, fold-rat, follows, lin, of_<, over, refute, reify, ring, with, ◌&◌
+from std.List use []
+from std.Path use ◌≡◌
+
+mod _ {ℓ} (R : Type ℓ) ⦃𝓕 : OrderedField R⦄ where
+  -- ---- THE CLAIM
+  -- the squared distance of two places
+  abbrev apart² : Site {R = R} → Site {R = R} → R
+  apart² s c = (s x - c x) * (s x - c x) + (s y - c y) * (s y - c y) + (s z - c z) * (s z - c z)
+
+  abbrev WayThrough : Tree → Type ℓ
+  WayThrough part =
+      -- where the ball's middle is, at each time from 0 to 1
+      (way : R → Site {R = R})
+        -- it moves continuously: never faster than some speed
+        × (speed : R) × ((s t d : R) (a : Axis) → s - t ≤± d → way s a - way t a ≤± speed * d)
+        -- at time 0 all of the ball is above all of the part, and at time 1 below it
+        × ((p : Site) → OnTree part p → p z + whole 7000000 ≤ way 𝟘 z)
+        × ((p : Site) → OnTree part p → way 𝟙 z + whole 7000000 ≤ p z)
+        -- it goes through, not round: the middle stays within the part's outline: 0 to 30 mm across, 0 to 27 mm along
+        × ((t : R) → In 𝟘 𝟙 t → In 𝟘 (whole 30000000) (way t x) × In 𝟘 (whole 27000000) (way t y))
+        -- and the ball touches nothing
+        × ((t : R) → In 𝟘 𝟙 t → (p : Site) → OnTree part p
+            → ¬ (apart² p (way t) ≤ whole 49000000000000))
+
+  -- ---- the proof
+  abbrev height : R → R
+  height t = whole 30000000 - whole 40000000 * t
+
+  abbrev way : R → Site {R = R}
+  way t x = whole 20000000
+  way t y = whole 0
+  way t z = height t
+  way t nx = 𝟘
+  way t ny = 𝟘
+  way t nz = 𝟘
+
+  still : (c s t d : R) → s - t ≤± d → c - c ≤± whole 40000000 * d
+  still = over (algebra R) 4 _ λ ρ. simp (reify, fold-rat ρ) λ h.
+      (lin (h.0 & h.1) unfold follows in tt, lin (h.0 & h.1) unfold follows in tt)
+
+  falls : (s t d : R) → s - t ≤± d → height s - height t ≤± whole 40000000 * d
+  falls = over (algebra R) 3 _ λ ρ. simp (reify, fold-rat ρ) λ h.
+      (lin (h.0 & h.1) unfold follows in tt, lin (h.0 & h.1) unfold follows in tt)
+
+  steady : (s t d : R) (a : Axis) → s - t ≤± d → way s a - way t a ≤± whole 40000000 * d
+  steady s t d x h = still (whole 20000000) s t d h
+  steady s t d y h = still (whole 0) s t d h
+  steady s t d z h = falls s t d h
+  steady s t d nx h = still 𝟘 s t d h
+  steady s t d ny h = still 𝟘 s t d h
+  steady s t d nz h = still 𝟘 s t d h
+
+  above : (h : R) → ¬ ((whole 20001000 - whole 0) + neg h ≤ 𝟘) → h + whole 7000000 ≤ height 𝟘
+  above = over (algebra R) 1 _ λ ρ. simp (reify, fold-rat ρ) λ g. lin (of_< g) unfold follows in tt
+
+  below : (h : R) → ¬ (h + (whole 1000 - whole 0) ≤ 𝟘) → height 𝟙 + whole 7000000 ≤ h
+  below = over (algebra R) 1 _ λ ρ. simp (reify, fold-rat ρ) λ g. lin (of_< g) unfold follows in tt
+
+  said : {A : Type 0} → Fact {ℓ} A → A
+  said (fact a) = a
+
+  tall : (p : Site) → OnTree body1 p → p z + whole 7000000 ≤ way 𝟘 z
+  unfolding meaning tree_at
+  tall p on = above (p z) (said (answer2 R p on).1)
+
+  low : (p : Site) → OnTree body1 p → way 𝟙 z + whole 7000000 ≤ p z
+  unfolding meaning tree_at
+  low p on = below (p z) (said (answer2 R p on).0)
+
+  outline : (t : R) → In 𝟘 𝟙 t → In 𝟘 (whole 30000000) (way t x) × In 𝟘 (whole 27000000) (way t y)
+  outline = over (algebra R) 1 _ λ ρ. simp (reify, fold-rat ρ) λ h.
+      ((decide unfold follows in tt, decide unfold follows in tt), (decide unfold follows in tt, decide unfold follows in tt))
+
+  -- the height at time t is a point of the range of heights the facts are about
+  in_range : (t : R) → 𝟘 ≤ t → t ≤ 𝟙 → (𝟘 ≤ whole 16777216 * (𝟙 - t)) × (whole 16777216 * (𝟙 - t) ≤ whole 16777216)
+  in_range = over (algebra R) 1 _ λ ρ. simp (reify, fold-rat ρ) λ h k.
+      (lin (h & k) unfold follows in tt, lin (h & k) unfold follows in tt)
+
+  edge : (𝟘 ≤ 𝟘 {R = R}) × (𝟘 {R = R} ≤ whole 16777216)
+  edge = with {R = R} [] λ ρ _. simp (reify, fold-rat ρ) (decide unfold follows in tt, decide unfold follows in tt)
+
+  same_height : (t : R) →
+      height t * ((whole 18446744073709551616 - whole 0 + 𝟘 * 𝟘) + (whole 16777216 * (𝟙 - t)) * 𝟘)
+        ≡ (whole 0 - whole 184467440737095516160000000 + 𝟘 * 𝟘) + (whole 16777216 * (𝟙 - t)) * ((whole 43980465111040000000 - whole 0 + 𝟘 * 𝟘) + (whole 16777216 * (𝟙 - t)) * 𝟘)
+  same_height = over (algebra R) 1 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+
+  nought : (w u : R) → 𝟘 * w ≡ (whole 0 - whole 0 + 𝟘 * 𝟘) + u * 𝟘
+  nought = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+
+  a_height : (t : R) → In 𝟘 𝟙 t → OnTree body0 (number (height t))
+  unfolding value six body_0
+  a_height t i = (at (whole 16777216 * (𝟙 - t)) (at 𝟘 here), ((in_range t i.0 i.1).0, (in_range t i.0 i.1).1, (edge.0, edge.1, tt)), eq)
+    where
+      eq : (a : Axis) → number (height t) a * value (under_line piece0 a) (at (whole 16777216 * (𝟙 - t)) (at 𝟘 here)) ≡ value (piece0.part_of a) (at (whole 16777216 * (𝟙 - t)) (at 𝟘 here))
+      eq x = same_height t
+      eq y = nought _ _
+      eq z = nought _ _
+      eq nx = nought _ _
+      eq ny = nought _ _
+      eq nz = nought _ _
+
+  far : (a b c h : R)
+      → ¬ (((a + (whole 0 - whole 20000000)) * (a + (whole 0 - whole 20000000)) + b * b + (c + neg h) * (c + neg h)) + (whole 0 - whole 49000000000000) ≤ 𝟘)
+      → ¬ ((a - whole 20000000) * (a - whole 20000000) + (b - whole 0) * (b - whole 0) + (c - h) * (c - h) ≤ whole 49000000000000)
+  far = over (algebra R) 4 _ λ ρ. simp (reify, fold-rat ρ) λ g h. refute (of_< g & h) unfold follows in tt
+
+  clear : (t : R) → In 𝟘 𝟙 t → (p : Site) → OnTree body1 p → ¬ (apart² p (way t) ≤ whole 49000000000000)
+  unfolding meaning tree_at
+  clear t i p on = far (p x) (p y) (p z) (height t) (said (answer1 R (number (height t)) (a_height t i) p on))
+
+  pub way_through : WayThrough body1
+  way_through = (way, whole 40000000, steady, tall, low, outline, clear)

@@ -1,0 +1,7 @@
+# made by tools/rack.py: every point of the wheel is right of the zigzag
+require every t from -0.027 to 0.027: every p on 2:
+  let q = t^2: let r = (1 + q)^2: let a = x(p) - 20 mm: let b = y(p):
+  let c = 1 - 6 * q + q^2: let s = t * (4 - 4 * q):
+  let u = a * c + b * s + 240 mm * q:
+  let v = b * c - a * s - t * q * (360 mm + 120 mm * q):
+  u > -2.25 mm * r and (u > 2.25 mm * r or ((0.36397 * u + v > -10.995570 mm * r or 0.36397 * u - v > 14.137170 mm * r) and (0.36397 * u + v > -4.712385 mm * r or 0.36397 * u - v > 7.853985 mm * r) and (0.36397 * u + v > 1.570800 mm * r or 0.36397 * u - v > 1.570800 mm * r) and (0.36397 * u + v > 7.853985 mm * r or 0.36397 * u - v > -4.712385 mm * r) and (0.36397 * u + v > 14.137170 mm * r or 0.36397 * u - v > -10.995570 mm * r)))

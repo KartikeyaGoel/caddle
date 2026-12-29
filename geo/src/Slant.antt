@@ -1,0 +1,316 @@
+-- Sharper bounds of a term. On a small cell each quantity is nearly a flat function of how far
+-- along the cell the point is, and the flat parts of a term are kept, and cancel, exactly:
+-- a term is a number in a range, plus slopes times the places s and t (from -1 to 1) of each point.
+from Prim.Native.Nat use suc, zero, ℕ
+from geo.Poly use add, here, minus, mul, num, value, value-add, value-minus, value-mul
+from geo.Range use Num, Range, Within, big, product, product_sound, squared, squared_sound, sum_low, uses, worth, big_left, big_right
+from geo.Shape use Axis, Term, lit, meaning, minus_, of, plus, square, times
+from reals.Field.CompleteField use OrderedField, neg, whole, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.Solve use algebra, alike, fold-rat, follows, lin, over, reify, ring, ◌&◌, ◌✕◌
+use reals.Field.FieldLaws as F
+use reals.Solver.Order as O
+from std.Bool use Bool, true, and-eq-true_iff
+from std.List use List, [], ◌∷◌
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
+
+-- two slopes for each point
+abbrev pub Slopes : Type 0
+Slopes = List (Num × Num)
+
+abbrev pub Slant : Type 0
+Slant = Range × Slopes
+
+unfoldable pub plus_slopes : Slopes → Slopes → Slopes
+plus_slopes [] m = m
+plus_slopes (p ∷ l) [] = p ∷ l
+plus_slopes (p ∷ l) (q ∷ m) = (add p.0 q.0, add p.1 q.1) ∷ plus_slopes l m
+
+unfoldable pub times_slopes : Num → Slopes → Slopes
+times_slopes c [] = []
+times_slopes c (p ∷ l) = (mul c p.0, mul c p.1) ∷ times_slopes c l
+
+unfoldable pub minus_slopes : Slopes → Slopes
+minus_slopes [] = []
+minus_slopes (p ∷ l) = (minus p.0, minus p.1) ∷ minus_slopes l
+
+unfoldable pub at_point : ℕ → Num × Num → Slopes
+at_point zero p = p ∷ []
+at_point (suc k) p = (num 0 0, num 0 0) ∷ at_point k p
+
+unfoldable pub without_sign : Num → Num
+without_sign n = big n (minus n)
+
+-- the most the slopes can come to
+unfoldable pub most : Slopes → Num
+most [] = num 0 0
+most (p ∷ l) = add (add (without_sign p.0) (without_sign p.1)) (most l)
+
+unfoldable pub swing : Slopes → Range
+swing l = let m = most l in (minus m, m)
+
+unfoldable pub ranges : Range → Range → Range
+ranges a b = (add a.0 b.0, add a.1 b.1)
+
+unfoldable pub past : Range → Range
+past a = (num 0 0, add a.1 (minus a.0))
+
+unfoldable pub times_slant : Slant → Slant → Slant
+times_slant a b =
+    ( ranges (ranges (product a.0 b.0) (product (past a.0) (swing b.1)))
+        (ranges (product (past b.0) (swing a.1)) (product (swing a.1) (swing b.1)))
+    , plus_slopes (times_slopes a.0.0 b.1) (times_slopes b.0.0 a.1) )
+
+unfoldable pub square_slant : Slant → Slant
+square_slant a =
+    let e = product (past a.0) (swing a.1) in
+    ( ranges (ranges (squared a.0) (ranges e e)) (squared (swing a.1))
+    , times_slopes (add a.0.0 a.0.0) a.1 )
+
+-- what is known of each quantity: a range, and two slopes
+abbrev pub Look : Type 0
+Look = ℕ → Axis → Range × (Num × Num)
+
+unfoldable pub slant : Term → Look → Slant
+slant (of k a) h = let q = h k a in (q.0, at_point k q.1)
+slant (lit a b) h = ((num a b, num a b), [])
+slant (plus t u) h =
+    let a = slant t h in
+    let b = slant u h in (ranges a.0 b.0, plus_slopes a.1 b.1)
+slant (times t u) h = times_slant (slant t h) (slant u h)
+slant (minus_ t) h =
+    let a = slant t h in ((minus a.0.1, minus a.0.0), minus_slopes a.1)
+slant (square t) h = square_slant (slant t h)
+
+unfoldable pub least : Slant → Num
+least a = add a.0.0 (minus (most a.1))
+
+mod _ {ℓ} {R : Type ℓ} ⦃𝓕 : OrderedField R⦄ where
+  -- what the slopes come to at the places s and t of each point
+  unfoldable pub along : Slopes → (ℕ → R) → (ℕ → R) → R
+  along [] s t = 𝟘
+  along (p ∷ l) s t = (worth p.0 * s zero + worth p.1 * t zero) + along l (λ k. s (suc k)) (λ k. t (suc k))
+
+  abbrev pub Unit_ : R → Type 0
+  Unit_ x = (neg 𝟙 ≤ x) × (x ≤ 𝟙)
+
+  -- v is what the slant says, at s and t
+  abbrev pub Meets : Slant → (ℕ → R) → (ℕ → R) → R → Type ℓ
+  Meets a s t v = (r : R) × Within a.0 r × (v ≡ r + along a.1 s t)
+
+  nought : worth (num 0 0) ≡ 𝟘 {R = R}
+  unfolding value
+  nought = F.add-neg (whole {R = R} 0)
+
+  along_plus : (l m : Slopes) (s t : ℕ → R) → along (plus_slopes l m) s t ≡ along l s t + along m s t
+  unfolding along plus_slopes
+  along_plus [] m s t = sym (F.zero-add _)
+  along_plus (p ∷ l) [] s t = sym (F.add-zero _)
+  along_plus (p ∷ l) (q ∷ m) s t =
+      rw (value-add p.0 q.0 here, value-add p.1 q.1 here, along_plus l m (λ k. s (suc k)) (λ k. t (suc k)))
+        (go _ _ _ _ _ _ _ _)
+    where
+      go : (a b c d x y l m : R) → ((a + c) * x + (b + d) * y) + (l + m) ≡ ((a * x + b * y) + l) + ((c * x + d * y) + m)
+      go = over (algebra R) 8 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+
+  along_times : (c : Num) (l : Slopes) (s t : ℕ → R) → along (times_slopes c l) s t ≡ worth c * along l s t
+  unfolding along times_slopes
+  along_times c [] s t = sym (F.mul-zero _)
+  along_times c (p ∷ l) s t =
+      rw (value-mul c p.0 here, value-mul c p.1 here, along_times c l (λ k. s (suc k)) (λ k. t (suc k)))
+        (go _ _ _ _ _ _)
+    where
+      go : (c a b x y l : R) → ((c * a) * x + (c * b) * y) + c * l ≡ c * ((a * x + b * y) + l)
+      go = over (algebra R) 6 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+
+  neg_nought : 𝟘 {R = R} ≡ neg 𝟘
+  neg_nought = sym (F.add-neg 𝟘) ∙ F.zero-add (neg 𝟘)
+
+  along_minus : (l : Slopes) (s t : ℕ → R) → along (minus_slopes l) s t ≡ neg (along l s t)
+  unfolding along minus_slopes
+  along_minus [] s t = neg_nought
+  along_minus (p ∷ l) s t =
+      rw (value-minus p.0 here, value-minus p.1 here, along_minus l (λ k. s (suc k)) (λ k. t (suc k)))
+        (go _ _ _ _ _)
+    where
+      go : (a b x y l : R) → (neg a * x + neg b * y) + neg l ≡ neg ((a * x + b * y) + l)
+      go = over (algebra R) 5 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+
+  along_at : (k : ℕ) (p : Num × Num) (s t : ℕ → R)
+      → along (at_point k p) s t ≡ worth p.0 * s k + worth p.1 * t k
+  unfolding along at_point
+  along_at zero p s t = F.add-zero _
+  along_at (suc k) p s t =
+      rw (nought, along_at k p (λ k. s (suc k)) (λ k. t (suc k))) (go _ _ _)
+    where
+      go : (x y l : R) → (𝟘 * x + 𝟘 * y) + l ≡ l
+      go = over (algebra R) 3 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+
+  -- n x is at most m, for x between -1 and 1, when n and -n are
+  held : (n m x : R) → n ≤ m → neg n ≤ m → Unit_ x → n * x ≤ m
+  held n m x h k u =
+      O.≤_cases (algebra R) 𝟘 x
+        (λ p. pos n m x h k p u.1)
+        (λ p. low n m x h k p u.0)
+    where
+      pos : (n m x : R) → n ≤ m → neg n ≤ m → 𝟘 ≤ x → x ≤ 𝟙 → n * x ≤ m
+      pos = over (algebra R) 3 _ λ ρ. simp (reify, fold-rat ρ)
+        λ h k p q. lin ((h ✕ q) & (k ✕ q) & (h ✕ p)) unfold follows in tt
+      low : (n m x : R) → n ≤ m → neg n ≤ m → x ≤ 𝟘 → neg 𝟙 ≤ x → n * x ≤ m
+      low = over (algebra R) 3 _ λ ρ. simp (reify, fold-rat ρ)
+        λ h k p q. lin ((h ✕ q) & (k ✕ q) & (k ✕ p)) unfold follows in tt
+
+  held' : (n m x : R) → n ≤ m → neg n ≤ m → Unit_ x → neg m ≤ n * x
+  held' n m x h k u = go n m x (held n m (neg x) h k (turn x u.0 u.1))
+    where
+      go : (n m x : R) → n * neg x ≤ m → neg m ≤ n * x
+      go = over (algebra R) 3 _ λ ρ. simp reify λ h. lin h unfold follows in tt
+      up : (x : R) → x ≤ 𝟙 → neg 𝟙 ≤ neg x
+      up = over (algebra R) 1 _ λ ρ. simp (reify, fold-rat ρ) λ h. lin h unfold follows in tt
+      dn : (x : R) → neg 𝟙 ≤ x → neg x ≤ 𝟙
+      dn = over (algebra R) 1 _ λ ρ. simp (reify, fold-rat ρ) λ h. lin h unfold follows in tt
+      turn : (x : R) → neg 𝟙 ≤ x → x ≤ 𝟙 → Unit_ (neg x)
+      turn x p q = (up x q, dn x p)
+
+  sign_sound : (n : Num) (x : R) → Unit_ x
+      → (neg (worth (without_sign n)) ≤ worth n * x) × (worth n * x ≤ worth (without_sign n))
+  unfolding without_sign
+  sign_sound n x u =
+      let h = big_left n (minus n) in
+      let k = subst (λ v. v ≤ worth (big n (minus n))) (value-minus n here) (big_right n (minus n)) in
+      (held' _ _ x h k u, held _ _ x h k u)
+
+  most_sound : (l : Slopes) (s t : ℕ → R) → ((k : ℕ) → Unit_ (s k) × Unit_ (t k))
+      → (neg (worth (most l)) ≤ along l s t) × (along l s t ≤ worth (most l))
+  unfolding along most
+  most_sound [] s t u =
+      ( rw (nought, sym neg_nought) (F.≤_refl _), rw nought (F.≤_refl _) )
+  most_sound (p ∷ l) s t u =
+      let a = sign_sound p.0 (s zero) (u zero).0 in
+      let b = sign_sound p.1 (t zero) (u zero).1 in
+      let c = most_sound l (λ k. s (suc k)) (λ k. t (suc k)) (λ k. u (suc k)) in
+      ( rw (value-add (add (without_sign p.0) (without_sign p.1)) (most l) here, value-add (without_sign p.0) (without_sign p.1) here)
+          (dn _ _ _ _ _ _ a.0 b.0 c.0)
+      , rw (value-add (add (without_sign p.0) (without_sign p.1)) (most l) here, value-add (without_sign p.0) (without_sign p.1) here)
+          (up _ _ _ _ _ _ a.1 b.1 c.1) )
+    where
+      up : (a b c x y z : R) → x ≤ a → y ≤ b → z ≤ c → (x + y) + z ≤ (a + b) + c
+      up = over (algebra R) 6 _ λ ρ. simp reify λ h k j. lin (h & k & j) unfold follows in tt
+      dn : (a b c x y z : R) → neg a ≤ x → neg b ≤ y → neg c ≤ z → neg ((a + b) + c) ≤ (x + y) + z
+      dn = over (algebra R) 6 _ λ ρ. simp reify λ h k j. lin (h & k & j) unfold follows in tt
+
+  swing_sound : (l : Slopes) (s t : ℕ → R) → ((k : ℕ) → Unit_ (s k) × Unit_ (t k))
+      → Within (swing l) (along l s t)
+  unfolding swing
+  swing_sound l s t u = let m = most_sound l s t u in (rw (value-minus (most l) here) m.0, m.1)
+
+  ranges_sound : (a b : Range) (x y : R) → Within a x → Within b y → Within (ranges a b) (x + y)
+  unfolding ranges
+  ranges_sound a b x y p q =
+      ( rw (value-add a.0 b.0 here) (sum_low _ _ _ _ p.0 q.0)
+      , rw (value-add a.1 b.1 here) (sum_low _ _ _ _ p.1 q.1) )
+
+  past_sound : (a : Range) (r : R) → Within a r → Within (past a) (r - worth a.0)
+  unfolding past
+  past_sound a r p =
+      ( rw nought (lo _ _ p.0)
+      , rw (value-add a.1 (minus a.0) here, value-minus a.0 here) (hi _ _ _ p.1) )
+    where
+      lo : (c r : R) → c ≤ r → 𝟘 ≤ r - c
+      lo = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) λ h. lin h unfold follows in tt
+      hi : (c d r : R) → r ≤ d → r - c ≤ d + neg c
+      hi = over (algebra R) 3 _ λ ρ. simp reify λ h. lin h unfold follows in tt
+
+  times_meets : (a b : Slant) (s t : ℕ → R) → ((k : ℕ) → Unit_ (s k) × Unit_ (t k)) → (v w : R)
+      → Meets a s t v → Meets b s t w → Meets (times_slant a b) s t (v * w)
+  unfolding times_slant
+  times_meets a b s t u v w m n =
+      let r = m.0 in
+      let q = n.0 in
+      let L = along a.1 s t in
+      let M = along b.1 s t in
+      let P = swing_sound a.1 s t u in
+      let Q = swing_sound b.1 s t u in
+      ( (r * q + (r - worth a.0.0) * M) + ((q - worth b.0.0) * L + L * M)
+      , ranges_sound _ _ _ _
+          (ranges_sound _ _ _ _ (product_sound _ _ _ _ m.1 n.1) (product_sound _ _ _ _ (past_sound a.0 r m.1) Q))
+          (ranges_sound _ _ _ _ (product_sound _ _ _ _ (past_sound b.0 q n.1) P) (product_sound _ _ _ _ P Q))
+      , rw (m.2, n.2, along_plus (times_slopes a.0.0 b.1) (times_slopes b.0.0 a.1) s t,
+            along_times a.0.0 b.1 s t, along_times b.0.0 a.1 s t)
+          (go r q L M (worth a.0.0) (worth b.0.0)) )
+    where
+      go : (r q L M c d : R)
+          → (r + L) * (q + M) ≡ ((r * q + (r - c) * M) + ((q - d) * L + L * M)) + (c * M + d * L)
+      go = over (algebra R) 6 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+
+  square_meets : (a : Slant) (s t : ℕ → R) → ((k : ℕ) → Unit_ (s k) × Unit_ (t k)) → (v : R)
+      → Meets a s t v → Meets (square_slant a) s t (v * v)
+  unfolding square_slant
+  square_meets a s t u v m =
+      let r = m.0 in
+      let L = along a.1 s t in
+      let P = swing_sound a.1 s t u in
+      let E = product_sound _ _ _ _ (past_sound a.0 r m.1) P in
+      ( (r * r + ((r - worth a.0.0) * L + (r - worth a.0.0) * L)) + L * L
+      , ranges_sound _ _ _ _
+          (ranges_sound _ _ _ _ (squared_sound a.0 r m.1) (ranges_sound _ _ _ _ E E))
+          (squared_sound (swing a.1) L P)
+      , rw (m.2, along_times (add a.0.0 a.0.0) a.1 s t, value-add a.0.0 a.0.0 here) (go r L (worth a.0.0)) )
+    where
+      go : (r L c : R)
+          → (r + L) * (r + L) ≡ ((r * r + ((r - c) * L + (r - c) * L)) + L * L) + (c + c) * L
+      go = over (algebra R) 3 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+
+  -- each quantity is as `h` says, at the same s and t for all six of a point
+  abbrev pub Seen : (ℕ → Bool) → Look → (ℕ → R) → (ℕ → R) → (ℕ → Axis → R) → Type ℓ
+  Seen ok h s t e =
+      (k : ℕ) → ok k ≡ true → (a : Axis)
+        → (r : R) × Within (h k a).0 r × (e k a ≡ r + (worth (h k a).1.0 * s k + worth (h k a).1.1 * t k))
+
+  as_number : (a b : ℕ) (s t : ℕ → R) → whole {R = R} a - whole b ≡ worth (num a b) + along [] s t
+  unfolding value along
+  as_number a b s t = sym (F.add-zero _)
+
+  pub slant_sound : (m : Term) (ok : ℕ → Bool) (h : Look) (s t : ℕ → R) (e : ℕ → Axis → R)
+      → ((k : ℕ) → Unit_ (s k) × Unit_ (t k)) → uses ok m ≡ true → Seen ok h s t e
+      → Meets (slant m h) s t (meaning m e)
+  unfolding slant meaning uses
+  slant_sound (of k a) ok h s t e u i w =
+      let q = w k i a in
+      (q.0, q.1, rw (along_at k (h k a).1 s t) q.2)
+  slant_sound (lit a b) ok h s t e u i w =
+      (worth (num a b), (F.≤_refl _, F.≤_refl _), as_number a b s t)
+  slant_sound (plus m n) ok h s t e u i w =
+      let b = (and-eq-true_iff _ _).0 i in
+      let p = slant_sound m ok h s t e u b.0 w in
+      let q = slant_sound n ok h s t e u b.1 w in
+      ( p.0 + q.0
+      , ranges_sound _ _ _ _ p.1 q.1
+      , rw (p.2, q.2, along_plus (slant m h).1 (slant n h).1 s t) (go _ _ _ _) )
+    where
+      go : (a b c d : R) → (a + b) + (c + d) ≡ (a + c) + (b + d)
+      go = over (algebra R) 4 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+  slant_sound (times m n) ok h s t e u i w =
+      let b = (and-eq-true_iff _ _).0 i in
+      times_meets (slant m h) (slant n h) s t u _ _
+        (slant_sound m ok h s t e u b.0 w) (slant_sound n ok h s t e u b.1 w)
+  slant_sound (minus_ m) ok h s t e u i w =
+      let p = slant_sound m ok h s t e u i w in
+      ( neg p.0
+      , ( rw (value-minus (slant m h).0.1 here) (turn _ _ p.1.1)
+        , rw (value-minus (slant m h).0.0 here) (turn _ _ p.1.0) )
+      , rw (p.2, along_minus (slant m h).1 s t) (go _ _) )
+    where
+      turn : (u v : R) → u ≤ v → neg v ≤ neg u
+      turn = over (algebra R) 2 _ λ ρ. simp reify λ h. lin h unfold follows in tt
+      go : (a b : R) → neg (a + b) ≡ neg a + neg b
+      go = over (algebra R) 2 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+  slant_sound (square m) ok h s t e u i w =
+      square_meets (slant m h) s t u _ (slant_sound m ok h s t e u i w)
+
+  pub least_sound : (a : Slant) (s t : ℕ → R) (v : R) → ((k : ℕ) → Unit_ (s k) × Unit_ (t k))
+      → Meets a s t v → worth (least a) ≤ v
+  unfolding least
+  least_sound a s t v u m =
+      let q = most_sound a.1 s t u in
+      rw (value-add a.0.0 (minus (most a.1)) here, value-minus (most a.1) here, m.2)
+        (sum_low _ _ _ _ m.1.0 q.0)

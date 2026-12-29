@@ -1,0 +1,8 @@
+# No two points of the surface face each other through less than 2 mm of material.
+require every p q:
+  let d = q - p:
+  dot(d, d) > (1.999 mm)^2
+  or dot(d, n(p)) > 0 mm
+  or dot(cross(d, n(p)), cross(d, n(p))) > (0.0005 mm)^2 * dot(n(p), n(p))
+  or dot(n(p), n(q)) > 0
+  or dot(n(p), n(q))^2 < 0.2704 * dot(n(p), n(p)) * dot(n(q), n(q))

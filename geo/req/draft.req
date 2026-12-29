@@ -1,0 +1,2 @@
+# Moulding: every wall leans at least 1 degree off the pull direction z. sin(1 degree)^2 = 0.0003046
+require every p: z(n(p))^2 > 0.0003046 * dot(n(p), n(p))

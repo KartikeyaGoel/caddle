@@ -1,0 +1,2 @@
+# Two bodies of gm100-gearmotor stay at least 0.05 mm apart. (facts for geo/test/Errors.antt)
+require every p on 7: every q on 8: dot(q - p, q - p) > (0.05 mm)^2

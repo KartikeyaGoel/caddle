@@ -1,0 +1,2 @@
+# Every point has a partner on the other side, about 40 mm, 30 mm or 20 mm away or closer.
+require every p: some q: dot(q - p, q - p) > (5 mm)^2 and dot(q - p, q - p) < (45 mm)^2

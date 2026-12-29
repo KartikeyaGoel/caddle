@@ -1,0 +1,5 @@
+# The hole at (20, 7) along z: a 9.99 mm pin goes through, and it is no wider than 10.02 mm.
+require every p:
+  let r2 = (x(p) - 20 mm)^2 + (y(p) - 7 mm)^2:
+  r2 > (4.995 mm)^2
+  and (r2 < (5.01 mm)^2 or r2 > (6.5 mm)^2 or z(n(p))^2 > 0.5 * dot(n(p), n(p)))

@@ -1,0 +1,11 @@
+# While body 1 turns by 3 f about (0, 0) and body 6 by -3 f about (-13.5, -23.382686), they stay more than 0.02 mm apart.
+# t = tan(f / 2), so sines and cosines are polynomials over a power of w. All in x and y: the axes are along z.
+require every t from -0.0297 to 0.0297: every p on 1: every q on 6:
+  let w = 1 + t^2: let c1 = 1 - t^2: let s1 = 2 * t:
+  let c2 = c1 * c1 - s1 * s1: let s2 = s1 * c1 + c1 * s1:
+  let c3 = c2 * c1 - s2 * s1: let s3 = s2 * c1 + c2 * s1:
+  let px = x(p) - 0 mm: let py = y(p) - 0 mm:
+  let qx = x(q) - (0 - 13.5) * 1 mm: let qy = y(q) - (0 - 23.382686) * 1 mm:
+  let u = (px * c3 - py * s3) - (qx * c3 + qy * s3) + (0 mm - (0 - 13.5) * 1 mm) * w^3:
+  let v = (py * c3 + px * s3) - (qy * c3 - qx * s3) + (0 mm - (0 - 23.382686) * 1 mm) * w^3:
+  u^2 + v^2 > (0.02 mm)^2 * w^6

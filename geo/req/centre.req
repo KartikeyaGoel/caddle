@@ -1,0 +1,3 @@
+# The centre of gravity is within 0.7 mm of x = 20 (first moment against volume).
+require total M = x(p)^2 * x(area(p)) / 2 over p: total V = dot(p, area(p)) / 3 over p:
+  M < 20.7 mm * V and M > 19.3 mm * V

@@ -1,0 +1,8 @@
+# The housing is nowhere thinner than 6.9 mm.
+require every p q on 5:
+  let d = q - p:
+  dot(d, d) > (6.9 mm)^2
+  or dot(d, n(p)) > 0 mm
+  or dot(cross(d, n(p)), cross(d, n(p))) > (0.0005 mm)^2 * dot(n(p), n(p))
+  or dot(n(p), n(q)) > 0
+  or dot(n(p), n(q))^2 < 0.2704 * dot(n(p), n(p)) * dot(n(q), n(q))

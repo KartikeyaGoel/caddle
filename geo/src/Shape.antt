@@ -1,0 +1,187 @@
+-- Parts and requirements: what is claimed. This is the file to read before trusting a result.
+--
+-- A part is a tree of pieces. A piece is a patch of its surface: x, y, z and an outward
+-- direction, given by ratios of polynomials in u and v over a box. A requirement is any formula
+-- built from: comparing two expressions; and, or; for every point of a part; there is a point
+-- of a part; the total of an expression over a part. (A range of plain numbers is a part too:
+-- a piece whose x runs over them.)
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌ as ◌*ₙ◌, ◌-◌ as ◌-ₙ◌, ◌≤◌ as ◌≤ₙ◌
+from geo.Box use Box, Inside, resize, shift, size
+from geo.Poly use Point, Poly, at, here, value
+from reals.Field.CompleteField use OrderedField, neg, whole, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- the six quantities of a surface point: its place and its outward direction
+pub data Axis : Type 0 where
+  x y z nx ny nz : Axis
+
+abbrev pub is_place : Axis → Bool
+is_place x = true
+is_place y = true
+is_place z = true
+is_place nx = false
+is_place ny = false
+is_place nz = false
+
+pub record Piece : Type 0 where
+  pub box : Box 2
+  pub weight : Poly 2
+  pub stretch : Poly 2
+  pub part_of : Axis → Poly 2
+
+-- the six quantities of a piece, given one by one
+unfoldable pub six : (a b c d e f : Poly 2) → Axis → Poly 2
+six a b c d e f x = a
+six a b c d e f y = b
+six a b c d e f z = c
+six a b c d e f nx = d
+six a b c d e f ny = e
+six a b c d e f nz = f
+
+-- what each quantity is divided by
+abbrev pub under_line : Piece → Axis → Poly 2
+under_line p a = cond (is_place a) p.weight p.stretch
+
+pub data Tree : Type 0 where
+  leaf : Piece → Tree
+  fork : Tree → Tree → Tree
+
+-- ---- what a requirement can say
+pub data Term : Type 0 where
+  -- quantity a of point k
+  of : ℕ → Axis → Term
+  -- the whole number a - b
+  lit : (a b : ℕ) → Term
+  plus times : Term → Term → Term
+  minus_ square : Term → Term
+
+-- the piece cut in two along variable k, at h
+unfoldable pub lower_half : (k h : ℕ) → Piece → Piece
+lower_half k h p =
+    record { box = resize k h p.box; weight = p.weight; stretch = p.stretch; part_of = p.part_of }
+
+unfoldable pub upper_half : (k h : ℕ) → Piece → Piece
+upper_half k h p =
+    record
+      { box = resize k (size k p.box -ₙ h) p.box
+      ; weight = shift k h p.weight
+      ; stretch = shift k h p.stretch
+      ; part_of = λ a. shift k h (p.part_of a) }
+
+unfoldable pub area : Piece → ℕ
+area p = size 0 p.box *ₙ size 1 p.box
+
+-- one way to cut a part up
+pub data Cuts : Type 0 where
+  uncut : Cuts
+  halve : (k h : ℕ) → Cuts → Cuts → Cuts
+  apart : Cuts → Cuts → Cuts
+
+-- ---- requirements. The point brought in last is number 0, the one before it number 1, ...
+pub data Form : Type 0 where
+  positive_ nonneg_ : Term → Form
+  both either : Form → Form → Form
+  -- every, or some, point of part number i
+  every some : ℕ → Form → Form
+  -- E is added up over part i, in proportion to the area of each piece's box; the total is
+  -- then the x of a new point. (E may use the point it is taken at: number 0.)
+  total : ℕ → Term → Form → Form
+
+unfoldable pub tree_at : List Tree → ℕ → Tree
+tree_at [] i = nowhere
+  where
+    nowhere : Tree
+    nowhere = leaf (record { box = Box.by 0 (Box.by 0 Box.one); weight = Poly.nil; stretch = Poly.nil; part_of = λ a. Poly.nil })
+tree_at (t ∷ ts) zero = t
+tree_at (t ∷ ts) (suc i) = tree_at ts i
+
+-- a statement about numbers, among statements about points
+pub data Fact {ℓ} (A : Type 0) : Type ℓ where
+  fact : A → Fact A
+
+pub data Never {ℓ} : Type ℓ where
+
+mod _ {ℓ} {R : Type ℓ} ⦃𝓕 : OrderedField R⦄ where
+  -- a surface point: the value of each quantity
+  abbrev pub Site : Type ℓ
+  Site = Axis → R
+
+  -- s is a point of the piece
+  abbrev pub On : Piece → Site → Type ℓ
+  On p s =
+      (r : Point R 2) × Inside p.box r
+        × ((a : Axis) → s a * value (under_line p a) r ≡ value (p.part_of a) r)
+
+  -- s is a point of one of the pieces
+  abbrev pub OnTree : Tree → Site → Type ℓ
+  OnTree (leaf p) s = On p s
+  OnTree (fork a b) s = OnTree a s ⊎ OnTree b s
+
+  -- one more point, as number 0
+  abbrev pub push : Site → (ℕ → Site) → ℕ → Site
+  push s e zero = s
+  push s e (suc k) = e k
+
+  -- the point standing for a number
+  abbrev pub number : R → Site
+  number v x = v
+  number v y = 𝟘
+  number v z = 𝟘
+  number v nx = 𝟘
+  number v ny = 𝟘
+  number v nz = 𝟘
+
+  unfoldable pub meaning : Term → (ℕ → Site) → R
+  meaning (of k a) s = s k a
+  meaning (lit a b) s = whole a - whole b
+  meaning (plus t u) s = meaning t s + meaning u s
+  meaning (times t u) s = meaning t s * meaning u s
+  meaning (minus_ t) s = neg (meaning t s)
+  meaning (square t) s = meaning t s * meaning t s
+
+  -- a flat function on the box: c in the middle, with slopes c1 and c2. Its total is area times c
+  abbrev pub flat_at : Box 2 → (c c1 c2 : R) → Point R 2 → R
+  flat_at b c c1 c2 (at u (at v here)) =
+      c + c1 * ((u + u) - whole (size 0 b)) + c2 * ((v + v) - whole (size 1 b))
+
+  -- with the part cut up this way, flat functions below f add up to lo, and flat ones above f to hi
+  abbrev pub Sums : Cuts → Tree → (Site → R) → R → R → Type ℓ
+  Sums uncut (leaf p) f lo hi =
+      (c : R) × (c1 : R) × (c2 : R) × (d : R) × (d1 : R) × (d2 : R)
+        × ((r : Point R 2) (s : Site) → Inside p.box r
+          → ((a : Axis) → s a * value (under_line p a) r ≡ value (p.part_of a) r)
+          → (flat_at p.box c c1 c2 r ≤ f s) × (f s ≤ flat_at p.box d d1 d2 r))
+        × (lo ≡ whole (area p) * c) × (hi ≡ whole (area p) * d)
+  Sums (halve k h c d) (leaf p) f lo hi =
+      (l : R) × (g : R) × (m : R) × (n : R)
+        × (k ≤ₙ 1) × (h ≤ₙ size k p.box)
+        × Sums c (leaf (lower_half k h p)) f l g × Sums d (leaf (upper_half k h p)) f m n
+        × (lo ≡ l + m) × (hi ≡ g + n)
+  Sums (apart c d) (fork a b) f lo hi =
+      (l : R) × (g : R) × (m : R) × (n : R)
+        × Sums c a f l g × Sums d b f m n × (lo ≡ l + m) × (hi ≡ g + n)
+  Sums uncut (fork a b) f lo hi = Never
+  Sums (halve k h c d) (fork a b) f lo hi = Never
+  Sums (apart c d) (leaf p) f lo hi = Never
+
+  -- v is the total (the integral) of f over the part: it lies between the sums, however the part is cut up
+  abbrev pub IsTotal : Tree → (Site → R) → R → Type ℓ
+  IsTotal t f v = (c : Cuts) (lo hi : R) → Sums c t f lo hi → (lo ≤ v) × (v ≤ hi)
+
+  -- what a formula says. "Or" and "some" are put as "not neither" and "not never".
+  abbrev pub Truth : List Tree → Form → (ℕ → Site) → Type ℓ
+  Truth ts (positive_ t) e = Fact (¬ (meaning t e ≤ 𝟘))
+  Truth ts (nonneg_ t) e = Fact (𝟘 ≤ meaning t e)
+  Truth ts (both f g) e = Truth ts f e × Truth ts g e
+  Truth ts (either f g) e = ¬ ((¬ Truth ts f e) × (¬ Truth ts g e))
+  Truth ts (every i f) e = (s : Site) → OnTree (tree_at ts i) s → Truth ts f (push s e)
+  Truth ts (some i f) e = ¬ ((s : Site) → OnTree (tree_at ts i) s → ¬ Truth ts f (push s e))
+  Truth ts (total i t f) e =
+      (v : R) → IsTotal (tree_at ts i) (λ s. meaning t (push s e)) v → Truth ts f (push (number v) e)
+
+-- THE STATEMENT. The formula is true of the parts.
+abbrev pub Holds {ℓ} : (R : Type ℓ) ⦃𝓕 : OrderedField R⦄ → List Tree → Form → Type ℓ
+Holds R parts f = Truth {R = R} parts f (λ k a. 𝟘)

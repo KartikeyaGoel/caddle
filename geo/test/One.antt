@@ -1,0 +1,556 @@
+-- ONE PIECE. What it means that the surface of a part hangs together, and a way to prove it for any part.
+from Prim.Native.Nat use suc, zero, ℕ
+from geo.Box use Box, Inside, by, low, low_sound, one
+from geo.Poly use Point, Poly, add, at, cons, here, minus, mul, nil, num, scale, value, value-add, value-minus, value-mul, value-scale
+from geo.Prove use atleast1
+from geo.Range use Num, less, less_true, worth
+from geo.Shape use Axis, On, OnTree, Piece, Site, Tree, fork, leaf, under_line, x, y, z, nx, ny, nz
+from native.Bool use leb
+from reals.Field.CompleteField use In, OrderedField, inv, neg, whole, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌≤±◌
+from reals.Field.FieldLaws use <_of_<_of_≤, mul-inv, mul_nonneg, ≤_refl, ≤_stable
+use reals.Field.FieldLaws as F
+from reals.Field.Size use whole_mono, whole_nonneg, ≤±-add, ≤±-mul, ≤±-neg
+from reals.Field.Solve use algebra, alike, decide, fold-rat, follows, lin, multiple, of_<, of_≡, over, refute, reify, ring, to_≡, var, with, ⊖, ◌&◌, ◌⊗◌, ◌✕◌
+from reals.Field.Strict use zero-lt-one
+from std.Bool use Bool, and-eq-true_iff, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- THE CLAIM
+mod _ {ℓ} (R : Type ℓ) ⦃𝓕 : OrderedField R⦄ where
+  abbrev pub apart² : Site {R = R} → Site {R = R} → R
+  apart² p q = (p x - q x) * (p x - q x) + (p y - q y) * (p y - q y) + (p z - q z) * (p z - q z)
+
+  -- one can go from p to q without leaving the surface: `way u` is where one is at time u, from 0 to 1.
+  -- The motion is continuous: nothing about it changes faster than some speed.
+  abbrev pub Walks : Tree → Site {R = R} → Site {R = R} → Type ℓ
+  Walks part p q =
+      (way : (u : R) → In 𝟘 𝟙 u → Site {R = R})
+        × (speed : Axis → R)
+        × ((u v d : R) (i : In 𝟘 𝟙 u) (j : In 𝟘 𝟙 v) (a : Axis) → u - v ≤± d → way u i a - way v j a ≤± speed a * d)
+        × ((u : R) (i : In 𝟘 𝟙 u) → OnTree part (way u i))
+        × ((i : In 𝟘 𝟙 𝟘) (a : Axis) → way 𝟘 i a ≡ p a)
+        × ((i : In 𝟘 𝟙 𝟙) (a : Axis) → way 𝟙 i a ≡ q a)
+
+  -- However the surface is sorted into groups, if walking along it and stepping over gaps of up to 0.001 mm
+  -- never leads out of a group, then there is only one group. (Faces in a STEP file do not meet exactly.)
+  abbrev pub OnePiece : Tree → Type (ℓ ⊔ 1)
+  OnePiece part =
+      (Same : Site {R = R} → Site {R = R} → Type 0)
+        → ((p q : Site) → Same p q → Same q p)
+        → ((p q r : Site) → Same p q → Same q r → Same p r)
+        → ((p q : Site) → Walks part p q → Same p q)
+        → ((p q : Site) → OnTree part p → OnTree part q → apart² p q ≤ whole 1000000 → Same p q)
+        → (p q : Site) → OnTree part p → OnTree part q → Same p q
+
+-- ---- what is computed: places at whole-number parameters, and how the pieces are joined up
+pub data Grid : ℕ → Type 0 where
+  end : Grid zero
+  on_ : {n : ℕ} → ℕ → Grid n → Grid (suc n)
+
+unfoldable pub worth_at : {n : ℕ} → Poly n → Grid n → Num
+worth_at (num a b) end = num a b
+worth_at nil (on_ k g) = num 0 0
+worth_at (cons p q) (on_ k g) = add (worth_at p g) (scale k (worth_at q (on_ k g)))
+
+unfoldable pub in_grid : {n : ℕ} → Box n → Grid n → Bool
+in_grid one end = true
+in_grid (by l b) (on_ k g) = leb k l && in_grid b g
+
+-- the two places are within half of 0.001 mm along this axis
+unfoldable pub close_on : Axis → Piece → Grid 2 → Piece → Grid 2 → Bool
+close_on a p g q h =
+    let w = worth_at p.weight g in
+    let v = worth_at q.weight h in
+    let d = add (mul (worth_at (p.part_of a) g) v) (minus (mul (worth_at (q.part_of a) h) w)) in
+    let e = scale 500 (mul w v) in
+    less (minus e) d && less d e
+
+unfoldable pub solid : Piece → Bool
+solid p = atleast1 (low p.box p.weight) && atleast1 (low p.box p.stretch)
+
+unfoldable pub leaf_at : List Bool → Tree → Piece
+leaf_at w (leaf p) = p
+leaf_at [] (fork a b) = leaf_at [] a
+leaf_at (false ∷ w) (fork a b) = leaf_at w a
+leaf_at (true ∷ w) (fork a b) = leaf_at w b
+
+unfoldable pub close : Piece → Grid 2 → Piece → Grid 2 → Bool
+close p g q h =
+    (in_grid p.box g && in_grid q.box h) && (close_on x p g q h && (close_on y p g q h && close_on z p g q h))
+
+unfoldable pub all_solid : Tree → Bool
+all_solid (leaf p) = solid p
+all_solid (fork a b) = all_solid a && all_solid b
+
+-- which pieces have been reached so far
+pub data Marks : Type 0 where
+  none : Marks
+  yes : Marks
+  both_ : Marks → Marks → Marks
+
+unfoldable pub reached : List Bool → Tree → Marks → Bool
+reached w (leaf p) yes = true
+reached w (leaf p) none = false
+reached w (leaf p) (both_ m n) = false
+reached w (fork a b) none = false
+reached w (fork a b) yes = false
+reached [] (fork a b) (both_ m n) = reached [] a m
+reached (false ∷ w) (fork a b) (both_ m n) = reached w a m
+reached (true ∷ w) (fork a b) (both_ m n) = reached w b n
+
+unfoldable pub left_of : Marks → Marks
+left_of (both_ m n) = m
+left_of none = none
+left_of yes = none
+
+unfoldable pub right_of : Marks → Marks
+right_of (both_ m n) = n
+right_of none = none
+right_of yes = none
+
+unfoldable pub mark : List Bool → Tree → Marks → Marks
+mark w (leaf p) m = yes
+mark [] (fork a b) m = both_ (mark [] a (left_of m)) (right_of m)
+mark (false ∷ w) (fork a b) m = both_ (mark w a (left_of m)) (right_of m)
+mark (true ∷ w) (fork a b) m = both_ (left_of m) (mark w b (right_of m))
+
+unfoldable pub everywhere : Tree → Marks → Bool
+everywhere (leaf p) yes = true
+everywhere (leaf p) none = false
+everywhere (leaf p) (both_ m n) = false
+everywhere (fork a b) none = false
+everywhere (fork a b) yes = false
+everywhere (fork a b) (both_ m n) = everywhere a m && everywhere b n
+
+-- one step: from a place of a piece already reached to a place, close by, of another piece
+pub data Step : Type 0 where
+  step : List Bool → Grid 2 → List Bool → Grid 2 → Step
+
+unfoldable pub spreads : List Step → Tree → Marks → Bool
+spreads [] t m = everywhere t m
+spreads (step v g w h ∷ k) t m =
+    (reached v t m && close (leaf_at v t) g (leaf_at w t) h) && spreads k t (mark w t m)
+
+-- the certificate is the list of steps
+unfoldable pub hangs : List Step → Tree → Bool
+hangs k t = all_solid t && spreads k t (mark [] t none)
+
+-- ---- the proof
+no : false ≡ true → ⊥
+no e = subst (elim [ false ↦ Unit {0} | true ↦ ⊥ ]) e tt
+
+both : {a b : Bool} → a && b ≡ true → (a ≡ true) × (b ≡ true)
+both e = (and-eq-true_iff _ _).0 e
+
+mod _ {ℓ} {R : Type ℓ} ⦃𝓕 : OrderedField R⦄ where
+  spot : {n : ℕ} → Grid n → Point R n
+  spot end = here
+  spot (on_ k g) = at (whole k) (spot g)
+
+  worth_at_sound : {n : ℕ} (p : Poly n) (g : Grid n) → worth {R = R} (worth_at p g) ≡ value p (spot g)
+  unfolding worth_at spot value
+  worth_at_sound (num a b) end = refl
+  worth_at_sound nil (on_ k g) = F.add-neg _
+  worth_at_sound (cons p q) (on_ k g) =
+      rw (value-add (worth_at p g) (scale k (worth_at q (on_ k g))) here, value-scale k (worth_at q (on_ k g)) here,
+          worth_at_sound p g, worth_at_sound q (on_ k g)) refl
+
+  in_grid_sound : {n : ℕ} (b : Box n) (g : Grid n) → in_grid b g ≡ true → Inside b (spot g)
+  unfolding in_grid spot
+  in_grid_sound one end e = tt
+  in_grid_sound (by l b) (on_ k g) e =
+      let c = both e in (whole_nonneg R k, whole_mono R k l grind, in_grid_sound b g c.1)
+
+  -- -- straight lines in the box of a piece
+  line : {n : ℕ} → Point R n → Point R n → R → Point R n
+  line here here t = here
+  line (at u r) (at v s) t = at (u + t * (v - u)) (line r s t)
+
+  between : (l u v t : R) → 𝟘 ≤ u → u ≤ l → 𝟘 ≤ v → v ≤ l → 𝟘 ≤ t → t ≤ 𝟙
+      → (𝟘 ≤ u + t * (v - u)) × (u + t * (v - u) ≤ l)
+  between = over (algebra R) 4 _ λ ρ. simp (reify, fold-rat ρ) λ a b c d e f.
+      (lin (a ✕ f & c ✕ e) unfold follows in tt, lin (b ✕ f & d ✕ e) unfold follows in tt)
+
+  line_inside : {n : ℕ} (b : Box n) (r s : Point R n) (t : R) → Inside b r → Inside b s → In 𝟘 𝟙 t → Inside b (line r s t)
+  unfolding line
+  line_inside one here here t i j k = tt
+  line_inside (by l b) (at u r) (at v s) t i j k =
+      let c = between (whole l) u v t i.0 i.1 j.0 j.1 k.0 k.1 in (c.0, c.1, line_inside b r s t i.2 j.2 k)
+
+  start : (u v : R) → u + 𝟘 * (v - u) ≡ u
+  start = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+
+  finish : (u v : R) → u + 𝟙 * (v - u) ≡ v
+  finish = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+
+  line_start : {n : ℕ} (r s : Point R n) → line r s 𝟘 ≡ r
+  unfolding line
+  line_start here here = refl
+  line_start (at u r) (at v s) = rw (start u v, line_start r s) refl
+
+  line_end : {n : ℕ} (r s : Point R n) → line r s 𝟙 ≡ s
+  unfolding line
+  line_end here here = refl
+  line_end (at u r) (at v s) = rw (finish u v, line_end r s) refl
+
+  -- each variable differs by at most d times the size of the box
+  abbrev Near : {n : ℕ} → Box n → R → Point R n → Point R n → Type 0
+  Near one d here here = Unit {0}
+  Near (by l b) d (at u r) (at v s) = (u - v ≤± whole l * d) × Near b d r s
+
+  line_step : (l a b u v d : R) → 𝟘 ≤ a → a ≤ l → 𝟘 ≤ b → b ≤ l → u - v ≤± d
+      → (a + u * (b - a)) - (a + v * (b - a)) ≤± l * d
+  line_step = over (algebra R) 6 _ λ ρ. simp (reify, fold-rat ρ) λ e f g h k.
+      let m = (e & f & g & h) ✕ (k.0 & k.1) in
+      (lin m unfold follows in tt, lin m unfold follows in tt)
+
+  line_near : {n : ℕ} (b : Box n) (r s : Point R n) (u v d : R) → Inside b r → Inside b s → u - v ≤± d
+      → Near b d (line r s u) (line r s v)
+  unfolding line
+  line_near one here here u v d i j h = tt
+  line_near (by l b) (at p r) (at q s) u v d i j h =
+      (line_step (whole l) p q u v d i.0 i.1 j.0 j.1 h, line_near b r s u v d i.2 j.2 h)
+
+  -- -- a polynomial is bounded on its box, and changes no faster than some speed
+  size_num : (a b : R) → 𝟘 ≤ a → 𝟘 ≤ b → (𝟘 ≤ a + b) × (a - b ≤± a + b)
+  size_num = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) λ h k.
+      (lin (h & k) unfold follows in tt, (lin (h & k) unfold follows in tt, lin (h & k) unfold follows in tt))
+
+  no_change : (c d : R) → c - c ≤± 𝟘 * d
+  no_change = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) (decide unfold follows in tt, decide unfold follows in tt)
+
+  zero_small : 𝟘 {R = R} ≤± 𝟘
+  zero_small = with {R = R} [] λ ρ _. simp (reify, fold-rat ρ) (decide unfold follows in tt, decide unfold follows in tt)
+
+  weigh : (l u : R) → 𝟘 ≤ u → u ≤ l → 𝟘 ≤ l → u ≤± l
+  weigh = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) λ h k m.
+      (lin (h & m) unfold follows in tt, lin k unfold follows in tt)
+
+  change : (p p' u u' q q' : R) → (p - p') + (u * (q - q') + (u - u') * q') ≡ (p + u * q) - (p' + u' * q')
+  change = over (algebra R) 6 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+
+  speeds : (Lp Lq Bq l d : R) → Lp * d + (l * (Lq * d) + (l * d) * Bq) ≡ (Lp + (l * Lq + l * Bq)) * d
+  speeds = over (algebra R) 5 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+
+  more : (a b : R) → 𝟘 ≤ a → 𝟘 ≤ b → 𝟘 ≤ a + b
+  more = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) λ h k. lin (h & k) unfold follows in tt
+
+  bound : {n : ℕ} → Box n → Poly n → R
+  bound one (num a b) = whole a + whole b
+  bound (by l b) nil = 𝟘
+  bound (by l b) (cons p q) = bound b p + whole l * bound (by l b) q
+
+  rate : {n : ℕ} → Box n → Poly n → R
+  rate one (num a b) = 𝟘
+  rate (by l b) nil = 𝟘
+  rate (by l b) (cons p q) = rate b p + (whole l * rate (by l b) q + whole l * bound (by l b) q)
+
+  bound_nonneg : {n : ℕ} (b : Box n) (p : Poly n) → 𝟘 ≤ bound b p
+  unfolding bound
+  bound_nonneg one (num a b) = (size_num (whole a) (whole b) (whole_nonneg R a) (whole_nonneg R b)).0
+  bound_nonneg (by l b) nil = ≤_refl _
+  bound_nonneg (by l b) (cons p q) = more _ _ (bound_nonneg b p) (mul_nonneg _ _ (whole_nonneg R l) (bound_nonneg (by l b) q))
+
+  bounded : {n : ℕ} (b : Box n) (p : Poly n) (r : Point R n) → Inside b r → value p r ≤± bound b p
+  unfolding bound value
+  bounded one (num a b) here i = (size_num (whole a) (whole b) (whole_nonneg R a) (whole_nonneg R b)).1
+  bounded (by l b) nil (at u r) i = zero_small
+  bounded (by l b) (cons p q) (at u r) i =
+      ≤±-add _ _ _ _ (bounded b p r i.2) (≤±-mul _ _ _ _ (weigh _ _ i.0 i.1 (whole_nonneg R l)) (bounded (by l b) q (at u r) i))
+
+  steady : {n : ℕ} (b : Box n) (p : Poly n) (r s : Point R n) (d : R) → Inside b r → Inside b s → Near b d r s
+      → value p r - value p s ≤± rate b p * d
+  unfolding rate value
+  steady one (num a b) here here d i j n = no_change _ d
+  steady (by l b) nil (at u r) (at v s) d i j n = no_change 𝟘 d
+  steady (by l b) (cons p q) (at u r) (at v s) d i j n =
+      subst (λ k. (value p r + u * value q (at u r)) - (value p s + v * value q (at v s)) ≤± k) (speeds _ _ _ _ d)
+        (subst (λ k. k ≤± rate b p * d + (whole l * (rate (by l b) q * d) + (whole l * d) * bound (by l b) q)) (change _ _ _ _ _ _)
+          (≤±-add _ _ _ _ (steady b p r s d i.2 j.2 n.1)
+            (≤±-add _ _ _ _
+              (≤±-mul _ _ _ _ (weigh _ _ i.0 i.1 (whole_nonneg R l)) (steady (by l b) q (at u r) (at v s) d i j n))
+              (≤±-mul _ _ _ _ n.0 (bounded (by l b) q (at v s) j)))))
+
+  -- -- the points of a piece
+  small : (w i : R) → 𝟙 ≤ w → w * i ≡ 𝟙 → i ≤± 𝟙
+  small w i h e = (low w i (nonneg' w i h e), high w i h e (nonneg' w i h e))
+    where
+      nonneg' : (w i : R) → 𝟙 ≤ w → w * i ≡ 𝟙 → 𝟘 ≤ i
+      nonneg' w i h e = ≤_stable _ _ λ n. neg_case w i h e n
+        where
+          neg_case : (w i : R) → 𝟙 ≤ w → w * i ≡ 𝟙 → ¬ (𝟘 ≤ i) → ⊥
+          neg_case = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) λ h e n.
+              refute (of_< n & of_≡ e & h ✕ of_< n) unfold follows in tt
+      low : (w i : R) → 𝟘 ≤ i → neg 𝟙 ≤ i
+      low = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) λ h. lin h unfold follows in tt
+      high : (w i : R) → 𝟙 ≤ w → w * i ≡ 𝟙 → 𝟘 ≤ i → i ≤ 𝟙
+      high = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) λ h e k. lin (of_≡ e & h ✕ k) unfold follows in tt
+
+  abbrev Solid : Piece → Type 0
+  Solid p = (atleast1 (low p.box p.weight) ≡ true) × (atleast1 (low p.box p.stretch) ≡ true)
+
+  one_worth : worth {R = R} (num 1 0) ≡ 𝟙
+  unfolding value
+  one_worth = with {R = R} [] λ ρ _. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+
+  thick : (p : Piece) (a : Axis) (r : Point R 2) → Inside p.box r → Solid p → 𝟙 ≤ value (under_line p a) r
+  unfolding atleast1
+  thick p a r i e = go a
+    where
+      at_line : (w : Poly 2) → atleast1 (low p.box w) ≡ true → 𝟙 ≤ value w r
+      at_line w h = F.≤_trans _ _ _ (subst (λ v. v ≤ worth (low p.box w)) one_worth (less_true (num 1 0) _ h)) (low_sound p.box w r i)
+      go : (a : Axis) → 𝟙 ≤ value (under_line p a) r
+      go x = at_line p.weight e.0
+      go y = at_line p.weight e.0
+      go z = at_line p.weight e.0
+      go nx = at_line p.stretch e.1
+      go ny = at_line p.stretch e.1
+      go nz = at_line p.stretch e.1
+
+  one_over : (w : R) → 𝟙 ≤ w → R
+  one_over w h = inv w (inr (<_of_<_of_≤ _ _ _ (zero-lt-one R) h))
+
+  one_over_is : (w : R) (h : 𝟙 ≤ w) → w * one_over w h ≡ 𝟙
+  unfolding one_over
+  one_over_is w h = mul-inv w _
+
+  stand : (p : Piece) (r : Point R 2) → Inside p.box r → Solid p → Site {R = R}
+  stand p r i e a = value (p.part_of a) r * one_over (value (under_line p a) r) (thick p a r i e)
+
+  back : (n w i : R) → w * i ≡ 𝟙 → (n * i) * w ≡ n
+  back = over (algebra R) 3 _ λ ρ. simp (reify, fold-rat ρ) λ e. to_≡ (lin (multiple (var 0) (of_≡ e)) unfold follows in tt)
+
+  stand_on : (p : Piece) (r : Point R 2) (i : Inside p.box r) (e : Solid p) → On p (stand p r i e)
+  unfolding stand
+  stand_on p r i e = (r, i, λ a. back _ _ _ (one_over_is _ _))
+
+  same_quotient : (s n w i : R) → w * i ≡ 𝟙 → s * w ≡ n → n * i ≡ s
+  same_quotient = over (algebra R) 4 _ λ ρ. simp (reify, fold-rat ρ) λ e f.
+      to_≡ (lin (multiple (var 0) (of_≡ e) & multiple (⊖ (var 3)) (of_≡ f)) unfold follows in tt)
+
+  stand_is : (p : Piece) (r : Point R 2) (i : Inside p.box r) (e : Solid p) (s : Site {R = R})
+      → ((a : Axis) → s a * value (under_line p a) r ≡ value (p.part_of a) r) → (a : Axis) → stand p r i e a ≡ s a
+  unfolding stand
+  stand_is p r i e s h a = same_quotient _ _ _ _ (one_over_is _ _) (h a)
+
+  -- -- any two points of a piece are joined by a walk: straight across its box
+  quotient : (n m w v i j : R) → w * i ≡ 𝟙 → v * j ≡ 𝟙 → (n - m) * i + (m * j) * (neg (w - v) * i) ≡ n * i - m * j
+  quotient = over (algebra R) 6 _ λ ρ. simp (reify, fold-rat ρ) λ e f.
+      to_≡ (lin (multiple (⊖ (var 1 ⊗ var 5)) (of_≡ e) & multiple (var 1 ⊗ var 4) (of_≡ f)) unfold follows in tt)
+
+  its_speed : (Ln Bn Lw d : R) → (Ln * d) * 𝟙 + (Bn * 𝟙) * ((Lw * d) * 𝟙) ≡ (Ln + Bn * Lw) * d
+  its_speed = over (algebra R) 4 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+
+  same_size : {a b c d : R} → a ≡ b → c ≡ d → a ≤± c → b ≤± d
+  same_size e f h = subst (λ k. k ≤± _) e (subst (λ k. _ ≤± k) f h)
+
+  same_order : {a b c d : R} → a ≡ b → c ≡ d → a ≤ c → b ≤ d
+  same_order e f h = subst (λ k. k ≤ _) e (subst (λ k. _ ≤ k) f h)
+
+  across : (t : Tree) (p : Piece) → ((s : Site) → On p s → OnTree {R = R} t s) → Solid p
+      → (a b : Site) → On p a → On p b → Walks R t a b
+  unfolding stand
+  across t p into e a b A B =
+      let r = A.0 in
+      let s = B.0 in
+      (λ u i. stand p (line r s u) (line_inside p.box r s u A.1 B.1 i) e,
+        λ c. rate p.box (p.part_of c) + bound p.box (p.part_of c) * rate p.box (under_line p c),
+        λ u v d i j c h. moves r s A.1 B.1 u v d i j c h,
+        λ u i. into _ (stand_on p _ _ e),
+        λ i c. stand_is p _ _ e a (subst (λ k. (c : Axis) → a c * value (under_line p c) k ≡ value (p.part_of c) k) (sym (line_start r s)) A.2) c,
+        λ i c. stand_is p _ _ e b (subst (λ k. (c : Axis) → b c * value (under_line p c) k ≡ value (p.part_of c) k) (sym (line_end r s)) B.2) c)
+    where
+      moves : (r s : Point R 2) (I : Inside p.box r) (J : Inside p.box s) (u v d : R) (i : In 𝟘 𝟙 u) (j : In 𝟘 𝟙 v) (c : Axis) → u - v ≤± d
+          → stand p (line r s u) (line_inside p.box r s u I J i) e c - stand p (line r s v) (line_inside p.box r s v I J j) e c
+            ≤± (rate p.box (p.part_of c) + bound p.box (p.part_of c) * rate p.box (under_line p c)) * d
+      moves r s I J u v d i j c h =
+          let P = line_inside p.box r s u I J i in
+          let Q = line_inside p.box r s v I J j in
+          let N = line_near p.box r s u v d I J h in
+          let E = one_over_is _ (thick p c _ P e) in
+          let F = one_over_is _ (thick p c _ Q e) in
+          let S = small _ _ (thick p c _ P e) E in
+          let T = small _ _ (thick p c _ Q e) F in
+          same_size (quotient _ _ _ _ _ _ E F) (its_speed _ _ _ d)
+            ((≤±-add _ _ _ _
+                (≤±-mul _ _ _ _ (steady p.box (p.part_of c) _ _ d P Q N) S)
+                (≤±-mul _ _ _ _ (≤±-mul _ _ _ _ (bounded p.box (p.part_of c) _ Q) T)
+                  (≤±-mul _ _ _ _ (≤±-neg _ _ (steady p.box (under_line p c) _ _ d P Q N)) S))))
+
+  -- -- places that the check found to be close are close
+  close_enough : (a b n m w v : R) → 𝟙 ≤ w → 𝟙 ≤ v → a * w ≡ n → b * v ≡ m
+      → neg (whole 500 * (w * v)) ≤ n * v + neg (m * w) → n * v + neg (m * w) ≤ whole 500 * (w * v) → a - b ≤± whole 500
+  close_enough a b n m w v W V A B h k =
+      let P = product' w v W V in
+      (shrink _ _ (w * v) P (left_ a b n m w v A B h), shrink _ _ (w * v) P (right_ a b n m w v A B k))
+    where
+      product' : (w v : R) → 𝟙 ≤ w → 𝟙 ≤ v → 𝟙 ≤ w * v
+      product' = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) λ h k. lin (h & k & h ✕ k) unfold follows in tt
+      shrink : (a c w : R) → 𝟙 ≤ w → a * w ≤ c * w → a ≤ c
+      shrink a c w h k = ≤_stable _ _ λ n. go a c w h k n
+        where
+          go : (a c w : R) → 𝟙 ≤ w → a * w ≤ c * w → ¬ (a ≤ c) → ⊥
+          go = over (algebra R) 3 _ λ ρ. simp (reify, fold-rat ρ) λ h k n. refute (of_< n & k & h ✕ of_< n) unfold follows in tt
+      left_ : (a b n m w v : R) → a * w ≡ n → b * v ≡ m → neg (whole 500 * (w * v)) ≤ n * v + neg (m * w)
+          → neg (whole 500) * (w * v) ≤ (a - b) * (w * v)
+      left_ = over (algebra R) 6 _ λ ρ. simp (reify, fold-rat ρ) λ e f h.
+          lin (multiple (var 5) (of_≡ e) & multiple (⊖ (var 4)) (of_≡ f) & h) unfold follows in tt
+      right_ : (a b n m w v : R) → a * w ≡ n → b * v ≡ m → n * v + neg (m * w) ≤ whole 500 * (w * v)
+          → (a - b) * (w * v) ≤ whole 500 * (w * v)
+      right_ = over (algebra R) 6 _ λ ρ. simp (reify, fold-rat ρ) λ e f h.
+          lin (multiple (var 5) (of_≡ e) & multiple (⊖ (var 4)) (of_≡ f) & h) unfold follows in tt
+
+  gap_sound : (n m w v : Num) → let d = add (mul n v) (minus (mul m w)) in let e = scale 500 (mul w v) in
+      less (minus e) d && less d e ≡ true
+      → (neg (whole {R = R} 500 * (worth w * worth v)) ≤ worth n * worth v + neg (worth m * worth w))
+        × (worth n * worth v + neg (worth m * worth w) ≤ whole {R = R} 500 * (worth w * worth v))
+  gap_sound n m w v h =
+      let e = both h in
+      let D = value-add {R = R} (mul n v) (minus (mul m w)) here
+            ∙ ap2 (value-mul n v here) (value-minus (mul m w) here ∙ ap neg (value-mul m w here)) in
+      let E = value-scale {R = R} 500 (mul w v) here ∙ ap (λ k. whole 500 * k) (value-mul w v here) in
+      (same_order (value-minus (scale 500 (mul w v)) here ∙ ap neg E) D (less_true _ _ e.0), same_order D E (less_true _ _ e.1))
+    where
+      ap2 : {a b c d : R} → a ≡ b → c ≡ d → a + c ≡ b + d
+      ap2 e f = rw (e, f) refl
+
+  squares : (a b c : R) → a ≤± whole 500 → b ≤± whole 500 → c ≤± whole 500 → a * a + b * b + c * c ≤ whole 1000000
+  squares = over (algebra R) 3 _ λ ρ. simp (reify, fold-rat ρ) λ e f g.
+      lin (e.0 ✕ e.1 & f.0 ✕ f.1 & g.0 ✕ g.1) unfold follows in tt
+
+  -- what is needed of a place on a piece: it is one, and its numbers are those that were computed
+  close_sound : (p : Piece) (g : Grid 2) (q : Piece) (h : Grid 2) → Solid p → Solid q → close p g q h ≡ true
+      → (a : Site {R = R}) × (b : Site {R = R}) × On p a × On q b × (apart² R a b ≤ whole 1000000)
+  unfolding close close_on stand thick
+  close_sound p g q h e f c =
+      let C = both c in
+      let I = both C.0 in
+      let J = both C.1 in
+      let K = both J.1 in
+      let P = in_grid_sound p.box g I.0 in
+      let Q = in_grid_sound q.box h I.1 in
+      (stand p (spot g) P e, stand q (spot h) Q f, stand_on p _ P e, stand_on q _ Q f,
+        squares _ _ _ (along (p.part_of x) (q.part_of x) P Q J.0) (along (p.part_of y) (q.part_of y) P Q K.0)
+          (along (p.part_of z) (q.part_of z) P Q K.1))
+    where
+      along : (n m : Poly 2) (P : Inside p.box (spot g)) (Q : Inside q.box (spot h))
+          → (let w = worth_at p.weight g in
+             let v = worth_at q.weight h in
+             let d = add (mul (worth_at n g) v) (minus (mul (worth_at m h) w)) in
+             let k = scale 500 (mul w v) in
+             less (minus k) d && less d k) ≡ true
+          → value n (spot g) * one_over (value p.weight (spot g)) (thick p x _ P e)
+              - value m (spot h) * one_over (value q.weight (spot h)) (thick q x _ Q f) ≤± whole 500
+      along n m P Q t =
+          let k = gap_sound (worth_at n g) (worth_at m h) (worth_at p.weight g) (worth_at q.weight h) t in
+          let W = thick p x _ P e in
+          let V = thick q x _ Q f in
+          close_enough _ _ _ _ _ _ W V (back _ _ _ (one_over_is _ W)) (back _ _ _ (one_over_is _ V))
+            (rw (sym (worth_at_sound n g), sym (worth_at_sound m h), sym (worth_at_sound p.weight g), sym (worth_at_sound q.weight h)) k.0)
+            (rw (sym (worth_at_sound n g), sym (worth_at_sound m h), sym (worth_at_sound p.weight g), sym (worth_at_sound q.weight h)) k.1)
+
+  -- -- finding a piece in the part
+  leaf_solid : (w : List Bool) (t : Tree) → all_solid t ≡ true → Solid (leaf_at w t)
+  unfolding leaf_at all_solid solid
+  leaf_solid w (leaf p) e = both e
+  leaf_solid [] (fork a b) e = leaf_solid [] a (both e).0
+  leaf_solid (false ∷ w) (fork a b) e = leaf_solid w a (both e).0
+  leaf_solid (true ∷ w) (fork a b) e = leaf_solid w b (both e).1
+
+  leaf_in : (w : List Bool) (t : Tree) (s : Site {R = R}) → On (leaf_at w t) s → OnTree t s
+  unfolding leaf_at
+  leaf_in w (leaf p) s i = i
+  leaf_in [] (fork a b) s i = inl (leaf_in [] a s i)
+  leaf_in (false ∷ w) (fork a b) s i = inl (leaf_in w a s i)
+  leaf_in (true ∷ w) (fork a b) s i = inr (leaf_in w b s i)
+
+  -- a corner of the box, which every piece has
+  corner : {n : ℕ} → Box n → Point R n
+  corner one = here
+  corner (by l b) = at 𝟘 (corner b)
+
+  corner_in : {n : ℕ} (b : Box n) → Inside b (corner b)
+  unfolding corner
+  corner_in one = tt
+  corner_in (by l b) = (≤_refl _, whole_nonneg R l, corner_in b)
+
+  -- what the marks stand for: each point of a marked piece is among the points G
+  abbrev Good : (Site {R = R} → Type 0) → Tree → Marks → Type ℓ
+  Good G (leaf p) yes = (s : Site) → On p s → G s
+  Good G (leaf p) none = Unit {ℓ}
+  Good G (leaf p) (both_ m n) = Unit {ℓ}
+  Good G (fork a b) none = Unit {ℓ}
+  Good G (fork a b) yes = Unit {ℓ}
+  Good G (fork a b) (both_ m n) = Good G a m × Good G b n
+
+  no_marks : (G : Site {R = R} → Type 0) (t : Tree) → Good G t none
+  no_marks G (leaf p) = tt
+  no_marks G (fork a b) = tt
+
+  good_left : (G : Site {R = R} → Type 0) (a b : Tree) (m : Marks) → Good G (fork a b) m → Good G a (left_of m)
+  unfolding left_of
+  good_left G a b none g = no_marks G a
+  good_left G a b yes g = no_marks G a
+  good_left G a b (both_ m n) g = g.0
+
+  good_right : (G : Site {R = R} → Type 0) (a b : Tree) (m : Marks) → Good G (fork a b) m → Good G b (right_of m)
+  unfolding right_of
+  good_right G a b none g = no_marks G b
+  good_right G a b yes g = no_marks G b
+  good_right G a b (both_ m n) g = g.1
+
+  good_mark : (G : Site {R = R} → Type 0) (w : List Bool) (t : Tree) (m : Marks) → Good G t m
+      → ((s : Site) → On (leaf_at w t) s → G s) → Good G t (mark w t m)
+  unfolding mark leaf_at
+  good_mark G w (leaf p) m g h = h
+  good_mark G [] (fork a b) m g h = (good_mark G [] a _ (good_left G a b m g) h, good_right G a b m g)
+  good_mark G (false ∷ w) (fork a b) m g h = (good_mark G w a _ (good_left G a b m g) h, good_right G a b m g)
+  good_mark G (true ∷ w) (fork a b) m g h = (good_left G a b m g, good_mark G w b _ (good_right G a b m g) h)
+
+  good_reached : (G : Site {R = R} → Type 0) (w : List Bool) (t : Tree) (m : Marks) → Good G t m → reached w t m ≡ true
+      → (s : Site) → On (leaf_at w t) s → G s
+  unfolding reached leaf_at
+  good_reached G w (leaf p) yes g e = g
+  good_reached G w (leaf p) none g e = absurd (no e)
+  good_reached G w (leaf p) (both_ m n) g e = absurd (no e)
+  good_reached G w (fork a b) none g e = absurd (no e)
+  good_reached G w (fork a b) yes g e = absurd (no e)
+  good_reached G [] (fork a b) (both_ m n) g e = good_reached G [] a m g.0 e
+  good_reached G (false ∷ w) (fork a b) (both_ m n) g e = good_reached G w a m g.0 e
+  good_reached G (true ∷ w) (fork a b) (both_ m n) g e = good_reached G w b n g.1 e
+
+  good_everywhere : (G : Site {R = R} → Type 0) (t : Tree) (m : Marks) → Good G t m → everywhere t m ≡ true
+      → (s : Site) → OnTree t s → G s
+  unfolding everywhere
+  good_everywhere G (leaf p) yes g e s i = g s i
+  good_everywhere G (leaf p) none g e s i = absurd (no e)
+  good_everywhere G (leaf p) (both_ m n) g e s i = absurd (no e)
+  good_everywhere G (fork a b) none g e s i = absurd (no e)
+  good_everywhere G (fork a b) yes g e s i = absurd (no e)
+  good_everywhere G (fork a b) (both_ m n) g e s (inl i) = good_everywhere G a m g.0 (both e).0 s i
+  good_everywhere G (fork a b) (both_ m n) g e s (inr i) = good_everywhere G b n g.1 (both e).1 s i
+
+-- a list of steps that passes the check proves that the part is one piece
+pub one_piece {ℓ} : (R : Type ℓ) ⦃𝓕 : OrderedField R⦄ (k : List Step) (t : Tree) → hangs k t ≡ true → OnePiece R t
+unfolding hangs spreads
+one_piece R k t e Same turn join walk hop p q P Q =
+    let S = (both e).0 in
+    let o = stand (leaf_at [] t) (corner (leaf_at [] t).box) (corner_in {R = R} (leaf_at [] t).box) (leaf_solid {R = R} [] t S) in
+    let O = stand_on (leaf_at [] t) (corner (leaf_at [] t).box) (corner_in {R = R} (leaf_at [] t).box) (leaf_solid {R = R} [] t S) in
+    let within : (w : List Bool) (a b : Site {R = R}) → On (leaf_at w t) a → On (leaf_at w t) b → Same a b = λ w a b A B. walk a b (across t (leaf_at w t) (leaf_in w t) (leaf_solid {R = R} w t S) a b A B) in
+    let all = go S o within k _ (good_mark (Same o) [] t none (no_marks (Same o) t) (λ s. within [] o s O)) (both e).1 in
+    join p o q (turn o p (all p P)) (all q Q)
+  where
+    go : all_solid t ≡ true → (o : Site {R = R})
+        → ((w : List Bool) (a b : Site) → On (leaf_at w t) a → On (leaf_at w t) b → Same a b)
+        → (k : List Step) (m : Marks) → Good (Same o) t m → spreads k t m ≡ true → (s : Site) → OnTree t s → Same o s
+    go S o within [] m g e = good_everywhere (Same o) t m g e
+    go S o within (step v a w b ∷ k) m g e =
+        let E = both e in
+        let F = both E.0 in
+        let c = close_sound _ a _ b (leaf_solid {R = R} v t S) (leaf_solid {R = R} w t S) F.1 in
+        let near = hop c.0 c.1 (leaf_in v t _ c.2) (leaf_in w t _ c.3) c.4 in
+        go S o within k _ (good_mark (Same o) w t m g
+          λ s i. join o c.1 s (join o c.0 c.1 (good_reached (Same o) v t m g F.0 _ c.2) near) (within w c.1 s c.3 i)) E.1

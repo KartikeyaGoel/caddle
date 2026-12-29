@@ -1,0 +1,3 @@
+# The part fits in a box, to 0.001 mm.
+require every p:
+  -0.001 mm < x(p) < 40.001 mm and -0.001 mm < y(p) < 30.001 mm and -0.001 mm < z(p) < 20.001 mm

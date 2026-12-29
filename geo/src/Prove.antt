@@ -1,0 +1,1392 @@
+-- Checking a proof that a formula is true of parts.
+--
+-- A frame goes with a part: a hull around each group of pieces, and around each cell a piece is
+-- cut into. A proof walks down the formula and the frames together: every point brought in is
+-- known by the hull it is in, and the comparisons are settled by the ranges the hulls give.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌ as ◌+ₙ◌, ◌-◌ as ◌-ₙ◌, ◌≤◌ as ◌≤ₙ◌
+from geo.Box use Box, Inside, coordinate, from_high, from_low, half_high, half_low, low, low_sound, move, move-move, one-zero, origin, origin_inside, positive, positive_sound, resize, shift, size, value-shift
+from geo.Poly use Point, Poly, add, at, here, minus, mul, nil, cons, num, scale, value, value-add, value-minus, value-mul, value-scale
+from geo.Slant use Look, Seen, Unit_, least, least_sound, slant, slant_sound
+from geo.Range use Hull, Num, Range, Within, less, less_true, product_sound, product, range, range_sound, sum_low, uses, worth
+from geo.Shape use Axis, Cuts, Fact, Form, Holds, IsTotal, Never, On, OnTree, Piece, Sums, Term, Tree, Truth, apart, area, flat_at, both, either, every, fact, fork, halve, is_place, leaf, lit, lower_half, meaning, nonneg_, number, nx, ny, nz, positive_, push, some, of, plus, times, minus_, square, total, tree_at, uncut, under_line, upper_half, x, y, z
+from native.Bool use leb
+from native.Nat use suc-add, zero-add
+from reals.Field.CompleteField use OrderedField, inv, neg, whole, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌, ◌<◌
+from reals.Field.Solve use algebra, alike, fold-rat, follows, lin, over, reify, ring, ◌&◌, ◌✕◌
+from reals.Field.Size use whole-suc, whole_nonneg
+from reals.Field.Strict use zero-lt-one
+use reals.Field.FieldLaws as F
+use reals.Solver.Order as O
+from std.Bool use Bool, cond, false, true, and-eq-true_iff, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- the six ranges of a hull
+abbrev pub hull : (a b c d e f : Range) → Hull
+hull a b c d e f x = a
+hull a b c d e f y = b
+hull a b c d e f z = c
+hull a b c d e f nx = d
+hull a b c d e f ny = e
+hull a b c d e f nz = f
+
+-- how each quantity runs along a cell: a range for what is not flat in it, and its two slopes
+abbrev pub Lean : Type 0
+Lean = Axis → Range × (Num × Num)
+
+abbrev pub leans : (a b c d e f : Range × (Num × Num)) → Lean
+leans a b c d e f x = a
+leans a b c d e f y = b
+leans a b c d e f z = c
+leans a b c d e f nx = d
+leans a b c d e f ny = e
+leans a b c d e f nz = f
+
+pub data Frame : Type 0 where
+  tip : Hull → Frame
+  -- a cell, and how its quantities run along it
+  lean : Lean → Frame → Frame
+  -- the piece cut along variable k at h
+  split : Hull → (k h : ℕ) → Frame → Frame → Frame
+  -- two groups of pieces
+  join : Hull → Frame → Frame → Frame
+
+unfoldable pub top : Frame → Hull
+top (tip h) = h
+top (lean l f) = top f
+top (split h k c f g) = h
+top (join h f g) = h
+
+unfoldable pub each : (Axis → Bool) → Bool
+each f = f x && (f y && (f z && (f nx && (f ny && f nz))))
+
+unfoldable pub within : Hull → Hull → Bool
+within g h = each (λ a. less (h a).0 (g a).0 && less (g a).1 (h a).1)
+
+-- c times p, for a number c
+unfoldable pub times_num : {n : ℕ} → Num → Poly n → Poly n
+times_num (num a b) p = add (scale a p) (minus (scale b p))
+
+unfoldable pub nonneg : Num → Bool
+nonneg p = less (num 0 0) p
+
+unfoldable pub atleast1 : Num → Bool
+atleast1 p = less (num 1 0) p
+
+-- the hull is around the piece
+unfoldable pub around : Hull → Piece → Bool
+around h p =
+    (atleast1 (low p.box p.weight) && atleast1 (low p.box p.stretch))
+      && each
+        (λ a.
+          let w = under_line p a in
+          let q = p.part_of a in
+          nonneg (low p.box (add q (minus (times_num (h a).0 w))))
+            && nonneg (low p.box (add (times_num (h a).1 w) (minus q))))
+
+unfoldable pub flat_poly : Box 2 → (c c1 c2 : Num) → Poly 2
+flat_poly b c c1 c2 =
+    cons
+      (cons (add c (minus (add (scale (size 0 b) c1) (scale (size 1 b) c2)))) (cons (add c2 c2) nil))
+      (cons (cons (add c1 c1) nil) nil)
+
+-- the slopes and the ranges are right all over the piece
+unfoldable pub aligned : Lean → Piece → Bool
+aligned l p =
+    let n = size 0 p.box in
+    let m = size 1 p.box in
+    ((atleast1 (low p.box p.weight) && atleast1 (low p.box p.stretch)) && (leb 1 n && leb 1 m))
+      && each
+        (λ a.
+          let w = under_line p a in
+          let q = scale m (scale n (p.part_of a)) in
+          let r = l a in
+          let line : Num → Poly 2 = λ c. mul (flat_poly p.box (scale m (scale n c)) (scale m r.1.0) (scale n r.1.1)) w in
+          nonneg (low p.box (add q (minus (line r.0.0))))
+            && nonneg (low p.box (add (line r.0.1) (minus q))))
+
+unfoldable pub fits : Frame → Tree → Bool
+fits (tip h) (leaf p) = around h p
+fits (tip h) (fork s t) = false
+fits (lean l f) (leaf p) = aligned l p && fits f (leaf p)
+fits (lean l f) (fork s t) = false
+fits (split h k c f g) (leaf p) =
+    ((leb k 1 && leb c (size k p.box)) && (within (top f) h && within (top g) h))
+      && (fits f (leaf (lower_half k c p)) && fits g (leaf (upper_half k c p)))
+fits (split h k c f g) (fork s t) = false
+fits (join h f g) (leaf p) = false
+fits (join h f g) (fork s t) = (within (top f) h && within (top g) h) && (fits f s && fits g t)
+
+unfoldable pub fit_all : List Frame → List Tree → Bool
+fit_all [] [] = true
+fit_all [] (t ∷ ts) = false
+fit_all (f ∷ fs) [] = false
+fit_all (f ∷ fs) (t ∷ ts) = fits f t && fit_all fs ts
+
+-- a total: how to cut each piece, and flat functions around the term on each cell
+pub data Adding : Type 0 where
+  -- on this cell the flat function below, and the one above: value in the middle and two slopes
+  flat : (a a1 a2 b b1 b2 : Num) → Adding
+  cut : (k h : ℕ) → Adding → Adding → Adding
+  pair : Adding → Adding → Adding
+
+pub data Walk : Type 0 where
+  -- the ranges settle this comparison
+  yes : Walk
+  -- the ranges and slopes do
+  sharp : Walk
+  -- look at the two halves of the hull that point k is in
+  open_ : ℕ → Walk → Walk → Walk
+  -- "and": both
+  two : Walk → Walk → Walk
+  -- "or": the first, or the second
+  first second : Walk → Walk
+  -- "for every point", and "the total is"
+  next : Walk → Walk
+  -- the total again, added up as told
+  measure : Adding → Walk → Walk
+  -- "there is a point": in the hull reached by going left (false) or right (true)
+  pick : List Bool → Walk → Walk
+
+unfoldable pub left : Frame → Frame
+left (tip h) = tip h
+left (lean l f) = left f
+left (split h k c f g) = f
+left (join h f g) = f
+
+unfoldable pub right : Frame → Frame
+right (tip h) = tip h
+right (lean l f) = right f
+right (split h k c f g) = g
+right (join h f g) = g
+
+unfoldable pub on : (Frame → Frame) → ℕ → List Frame → List Frame
+on c k [] = []
+on c zero (f ∷ fs) = c f ∷ fs
+on c (suc k) (f ∷ fs) = f ∷ on c k fs
+
+unfoldable pub nowhere : Hull
+nowhere a = (num 0 0, num 0 0)
+
+unfoldable pub hull_of : List Frame → ℕ → Hull
+hull_of [] k = nowhere
+hull_of (f ∷ fs) zero = top f
+hull_of (f ∷ fs) (suc k) = hull_of fs k
+
+unfoldable pub there : List Frame → ℕ → Bool
+there [] k = false
+there (f ∷ fs) zero = true
+there (f ∷ fs) (suc k) = there fs k
+
+unfoldable pub frame_at : List Frame → ℕ → Frame
+frame_at [] i = tip nowhere
+frame_at (f ∷ fs) zero = f
+frame_at (f ∷ fs) (suc i) = frame_at fs i
+
+unfoldable pub follow : List Bool → Frame → Frame
+follow [] f = f
+follow (false ∷ w) f = follow w (left f)
+follow (true ∷ w) f = follow w (right f)
+
+-- the comparison is settled
+unfoldable pub settled : Form → List Frame → Bool
+settled (positive_ t) fs = uses (there fs) t && positive (range t (hull_of fs)).0
+settled (nonneg_ t) fs = uses (there fs) t && nonneg (range t (hull_of fs)).0
+settled (both f g) fs = false
+settled (either f g) fs = false
+settled (every i f) fs = false
+settled (some i f) fs = false
+settled (total i t f) fs = false
+
+unfoldable pub look_at : Frame → Lean
+look_at (tip h) a = (h a, (num 0 0, num 0 0))
+look_at (lean l f) a = l a
+look_at (split h k c f g) a = (h a, (num 0 0, num 0 0))
+look_at (join h f g) a = (h a, (num 0 0, num 0 0))
+
+unfoldable pub look_of : List Frame → Look
+look_of [] k a = (nowhere a, (num 0 0, num 0 0))
+look_of (f ∷ fs) zero a = look_at f a
+look_of (f ∷ fs) (suc k) a = look_of fs k a
+
+unfoldable pub sharply : Form → List Frame → Bool
+sharply (positive_ t) fs = uses (there fs) t && positive (least (slant t (look_of fs)))
+sharply (nonneg_ t) fs = uses (there fs) t && nonneg (least (slant t (look_of fs)))
+sharply (both f g) fs = false
+sharply (either f g) fs = false
+sharply (every i f) fs = false
+sharply (some i f) fs = false
+sharply (total i t f) fs = false
+
+unfoldable pub plus_range : Range → Range → Range
+plus_range a b = (add a.0 b.0, add a.1 b.1)
+
+unfoldable pub times_area : ℕ → Range → Range
+times_area n r = (scale n r.0, scale n r.1)
+
+-- least and greatest total of t over the part, cut up as the frame has it
+unfoldable pub tally : Term → List Frame → Frame → Tree → Range
+tally t fs (tip h) (leaf p) = times_area (area p) (range t (hull_of (tip h ∷ fs)))
+tally t fs (split h k c f g) (leaf p) =
+    plus_range (tally t fs f (leaf (lower_half k c p))) (tally t fs g (leaf (upper_half k c p)))
+tally t fs (join h f g) (fork a b) = plus_range (tally t fs f a) (tally t fs g b)
+tally t fs (tip h) (fork a b) = (num 0 0, num 0 0)
+tally t fs (lean l f) (leaf p) = tally t fs f (leaf p)
+tally t fs (lean l f) (fork a b) = (num 0 0, num 0 0)
+tally t fs (split h k c f g) (fork a b) = (num 0 0, num 0 0)
+tally t fs (join h f g) (leaf p) = (num 0 0, num 0 0)
+
+unfoldable pub number_frame : Range → Frame
+number_frame r =
+    let o : Range = (num 0 0, num 0 0) in tip (hull r o o o o o)
+
+-- ---- the same, sharper: the term as one ratio of polynomials on each piece, between flat functions
+unfoldable pub one_poly : Poly 2
+one_poly = cons (cons (num 1 0) nil) nil
+
+unfoldable pub power : ℕ → Poly 2 → Poly 2
+power zero w = one_poly
+power (suc i) w = mul w (power i w)
+
+unfoldable pub lines : Piece → ℕ → ℕ → Poly 2
+lines p i j = mul (power i p.weight) (power j p.stretch)
+
+-- top, over weight ^ i * stretch ^ j
+pub record Ratio : Type 0 where
+  pub over_ : Poly 2
+  pub i : ℕ
+  pub j : ℕ
+
+unfoldable pub same : ℕ → ℕ → Bool
+same m n = leb m n && leb n m
+
+unfoldable pub plus_ratio : Piece → Ratio → Ratio → Ratio
+plus_ratio p a b =
+    cond (same a.i b.i && same a.j b.j)
+      (record { over_ = add a.over_ b.over_; i = a.i; j = a.j })
+      (record
+        { over_ = add (mul a.over_ (lines p b.i b.j)) (mul b.over_ (lines p a.i a.j))
+        ; i = a.i +ₙ b.i
+        ; j = a.j +ₙ b.j })
+
+unfoldable pub times_ratio : Ratio → Ratio → Ratio
+times_ratio a b = record { over_ = mul a.over_ b.over_; i = a.i +ₙ b.i; j = a.j +ₙ b.j }
+
+unfoldable pub ratio : Piece → Term → Ratio
+ratio p (of k a) =
+    record { over_ = p.part_of a; i = cond (is_place a) 1 0; j = cond (is_place a) 0 1 }
+ratio p (lit a b) = record { over_ = cons (cons (num a b) nil) nil; i = 0; j = 0 }
+ratio p (plus t u) = plus_ratio p (ratio p t) (ratio p u)
+ratio p (times t u) = times_ratio (ratio p t) (ratio p u)
+ratio p (minus_ t) =
+    let a = ratio p t in record { over_ = minus a.over_; i = a.i; j = a.j }
+ratio p (square t) = let a = ratio p t in times_ratio a a
+
+unfoldable pub only_last : ℕ → Bool
+only_last zero = true
+only_last (suc k) = false
+
+unfoldable pub adds : Adding → Box 2 → (n d : Poly 2) → Bool
+adds (flat a a1 a2 c c1 c2) b n d =
+    nonneg (low b (add n (minus (mul (flat_poly b a a1 a2) d))))
+      && nonneg (low b (add (mul (flat_poly b c c1 c2) d) (minus n)))
+adds (cut k h l r) b n d =
+    (leb k 1 && leb h (size k b))
+      && (adds l (resize k h b) n d && adds r (resize k (size k b -ₙ h) b) (shift k h n) (shift k h d))
+adds (pair l r) b n d = false
+
+unfoldable pub adds_all : Adding → Term → Tree → Bool
+adds_all (pair l r) t (fork a b) = adds_all l t a && adds_all r t b
+adds_all (flat a a1 a2 c c1 c2) t (fork t1 t2) = false
+adds_all (cut k h l r) t (fork t1 t2) = false
+adds_all w t (leaf p) = let q = ratio p t in adds w p.box q.over_ (lines p q.i q.j)
+
+unfoldable pub adding : Adding → Tree → Range
+adding (flat a a1 a2 b b1 b2) (leaf p) = (scale (area p) a, scale (area p) b)
+adding (cut k h l r) (leaf p) =
+    plus_range (adding l (leaf (lower_half k h p))) (adding r (leaf (upper_half k h p)))
+adding (pair l r) (leaf p) = (num 0 0, num 0 0)
+adding (pair l r) (fork a b) = plus_range (adding l a) (adding r b)
+adding (flat a a1 a2 b b1 b2) (fork t1 t2) = (num 0 0, num 0 0)
+adding (cut k h l r) (fork t1 t2) = (num 0 0, num 0 0)
+
+-- THE CHECK. ts are the parts, gs their frames, fs the hulls of the points brought in so far.
+unfoldable pub walk : List Tree → List Frame → Form → List Frame → Walk → Bool
+walk ts gs f fs yes = settled f fs
+walk ts gs f fs sharp = sharply f fs
+walk ts gs f fs (open_ k p q) = walk ts gs f (on left k fs) p && walk ts gs f (on right k fs) q
+walk ts gs (both f g) fs (two p q) = walk ts gs f fs p && walk ts gs g fs q
+walk ts gs (either f g) fs (first p) = walk ts gs f fs p
+walk ts gs (either f g) fs (second p) = walk ts gs g fs p
+walk ts gs (every i f) fs (next p) = there gs i && walk ts gs f (frame_at gs i ∷ fs) p
+walk ts gs (total i t f) fs (next p) =
+    (there gs i && uses (there (tip nowhere ∷ fs)) t)
+      && walk ts gs f (number_frame (tally t fs (frame_at gs i) (tree_at ts i)) ∷ fs) p
+walk ts gs (total i t f) fs (measure m p) =
+    ((there gs i && uses only_last t) && adds_all m t (tree_at ts i))
+      && walk ts gs f (number_frame (adding m (tree_at ts i)) ∷ fs) p
+walk ts gs (some i f) fs (pick w p) = there gs i && walk ts gs f (follow w (frame_at gs i) ∷ fs) p
+walk ts gs f fs w = false
+
+-- ---- why it is right
+mod _ {ℓ} {R : Type ℓ} ⦃𝓕 : OrderedField R⦄ where
+  abbrev InHull : Hull → (Axis → R) → Type 0
+  InHull h s = (a : Axis) → Within (h a) (s a)
+
+  abbrev Slanted : Lean → (Axis → R) → Type ℓ
+  Slanted l s =
+      (S : R) × (T : R) × Unit_ S × Unit_ T
+        × ((a : Axis) → (r : R) × Within (l a).0 r × (s a ≡ r + (worth (l a).1.0 * S + worth (l a).1.1 * T)))
+
+  abbrev Covered : Frame → (Axis → R) → Type ℓ
+  Covered (tip h) s = Fact {ℓ} (InHull h s)
+  Covered (lean l f) s = Slanted l s × Covered f s
+  Covered (split h k c f g) s = InHull h s × ¬ ¬ (Covered f s ⊎ Covered g s)
+  Covered (join h f g) s = InHull h s × ¬ ¬ (Covered f s ⊎ Covered g s)
+
+  abbrev AllCovered : List Frame → (ℕ → Axis → R) → Type ℓ
+  AllCovered [] s = Unit {ℓ}
+  AllCovered (f ∷ fs) s = Covered f (s zero) × AllCovered fs (λ k. s (suc k))
+
+  taken : {A : Type 0} → Fact {ℓ} A → A
+  taken (fact a) = a
+
+  covered_top : (f : Frame) (s : Axis → R) → Covered f s → InHull (top f) s
+  unfolding top
+  covered_top (tip h) s c = taken c
+  covered_top (lean l f) s c = covered_top f s c.1
+  covered_top (split h k d f g) s c = c.0
+  covered_top (join h f g) s c = c.0
+
+  each_all : (f : Axis → Bool) → each f ≡ true → (a : Axis) → f a ≡ true
+  unfolding each
+  each_all f e a =
+      let e1 = (and-eq-true_iff _ _).0 e in
+      let e2 = (and-eq-true_iff _ _).0 e1.1 in
+      let e3 = (and-eq-true_iff _ _).0 e2.1 in
+      let e4 = (and-eq-true_iff _ _).0 e3.1 in
+      let e5 = (and-eq-true_iff _ _).0 e4.1 in
+      pick a e1.0 e2.0 e3.0 e4.0 e5.0 e5.1
+    where
+      pick : (a : Axis) → f x ≡ true → f y ≡ true → f z ≡ true → f nx ≡ true → f ny ≡ true
+          → f nz ≡ true → f a ≡ true
+      pick x p q r s t u = p
+      pick y p q r s t u = q
+      pick z p q r s t u = r
+      pick nx p q r s t u = s
+      pick ny p q r s t u = t
+      pick nz p q r s t u = u
+
+  widen : (g h : Hull) (s : Axis → R) → within g h ≡ true → InHull g s → InHull h s
+  unfolding within
+  widen g h s e i a =
+      let b = (and-eq-true_iff _ _).0 (each_all _ e a) in
+      (F.≤_trans _ _ _ (less_true _ _ b.0) (i a).0, F.≤_trans _ _ _ (i a).1 (less_true _ _ b.1))
+
+  value-times_num : {n : ℕ} (c : Num) (p : Poly n) (r : Point R n)
+      → value (times_num c p) r ≡ worth c * value p r
+  unfolding value times_num
+  value-times_num (num a b) p r =
+      rw (value-add (scale a p) (minus (scale b p)) r, value-minus (scale b p) r,
+          value-scale a p r, value-scale b p r)
+        (spread _ _ _)
+    where
+      spread : (a b p : R) → a * p + neg (b * p) ≡ (a - b) * p
+      spread = over (algebra R) 3 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+
+  -- s * w = q, w at least 1, and q - lo * w not negative
+  over_low : (lo s w q : R) → 𝟙 ≤ w → s * w ≡ q → 𝟘 ≤ q + neg (lo * w) → lo ≤ s
+  over_low lo s w q h e k =
+      O.≤_cases (algebra R) lo s (λ c. c)
+        (λ c. go lo s w h (subst (λ q. 𝟘 ≤ q + neg (lo * w)) (sym e) k) c)
+    where
+      go : (lo s w : R) → 𝟙 ≤ w → 𝟘 ≤ s * w + neg (lo * w) → s ≤ lo → lo ≤ s
+      go = over (algebra R) 3 _ λ ρ. simp (reify, fold-rat ρ)
+        λ h k c. lin (k & (h ✕ c)) unfold follows in tt
+
+  under_high : (hi s w q : R) → 𝟙 ≤ w → s * w ≡ q → 𝟘 ≤ hi * w + neg q → s ≤ hi
+  under_high hi s w q h e k =
+      O.≤_cases (algebra R) s hi (λ c. c)
+        (λ c. go hi s w h (subst (λ q. 𝟘 ≤ hi * w + neg q) (sym e) k) c)
+    where
+      go : (hi s w : R) → 𝟙 ≤ w → 𝟘 ≤ hi * w + neg (s * w) → hi ≤ s → s ≤ hi
+      go = over (algebra R) 3 _ λ ρ. simp (reify, fold-rat ρ)
+        λ h k c. lin (k & (h ✕ c)) unfold follows in tt
+
+  zero_worth : worth (num 0 0) ≡ 𝟘 {R = R}
+  unfolding value
+  zero_worth = F.add-neg (whole {R = R} 0)
+
+  one_worth : worth (num 1 0) ≡ 𝟙 {R = R}
+  unfolding value
+  one_worth = subst (λ v. v - whole 0 ≡ 𝟙 {R = R}) (sym (whole-suc {R = R} 0)) (cancel _ _)
+    where
+      cancel : (w u : R) → (w + u) - w ≡ u
+      cancel = over (algebra R) 2 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+
+  nonneg_sound : (p : Num) → nonneg p ≡ true → 𝟘 ≤ worth {R = R} p
+  unfolding nonneg
+  nonneg_sound p e = subst (λ v. v ≤ worth p) zero_worth (less_true (num 0 0) p e)
+
+  atleast1_sound : (p : Num) → atleast1 p ≡ true → 𝟙 ≤ worth {R = R} p
+  unfolding atleast1
+  atleast1_sound p e = subst (λ v. v ≤ worth p) one_worth (less_true (num 1 0) p e)
+
+  line_sound : (p : Piece) (a : Axis) (r : Point R 2) → Inside p.box r
+      → (atleast1 (low p.box p.weight) ≡ true) × (atleast1 (low p.box p.stretch) ≡ true)
+      → 𝟙 ≤ value (under_line p a) r
+  line_sound p a r i e = go a
+    where
+      at_line : (w : Poly 2) → atleast1 (low p.box w) ≡ true → 𝟙 ≤ value w r
+      at_line w h = F.≤_trans _ _ _ (atleast1_sound _ h) (low_sound p.box w r i)
+      go : (a : Axis) → 𝟙 ≤ value (under_line p a) r
+      go x = at_line p.weight e.0
+      go y = at_line p.weight e.0
+      go z = at_line p.weight e.0
+      go nx = at_line p.stretch e.1
+      go ny = at_line p.stretch e.1
+      go nz = at_line p.stretch e.1
+
+  around_sound : (h : Hull) (p : Piece) (s : Axis → R) → around h p ≡ true → On p s → InHull h s
+  unfolding around
+  around_sound h p s e o a =
+      let r = o.0 in
+      let i = o.1 in
+      let w = under_line p a in
+      let q = p.part_of a in
+      let b = (and-eq-true_iff _ _).0 e in
+      let c = (and-eq-true_iff _ _).0 (each_all _ b.1 a) in
+      let W : 𝟙 ≤ value w r = line_sound p a r i ((and-eq-true_iff _ _).0 b.0) in
+      let L : 𝟘 ≤ value q r + neg (worth (h a).0 * value w r) =
+        subst (λ v. 𝟘 ≤ v) (lo_eq (h a).0 q w r)
+          (F.≤_trans _ _ _ (nonneg_sound _ c.0) (low_sound p.box _ r i)) in
+      let H : 𝟘 ≤ worth (h a).1 * value w r + neg (value q r) =
+        subst (λ v. 𝟘 ≤ v) (hi_eq (h a).1 q w r)
+          (F.≤_trans _ _ _ (nonneg_sound _ c.1) (low_sound p.box _ r i)) in
+      (over_low _ _ _ _ W (o.2 a) L, under_high _ _ _ _ W (o.2 a) H)
+    where
+      lo_eq : (c : Num) (q w : Poly 2) (r : Point R 2)
+          → value (add q (minus (times_num c w))) r ≡ value q r + neg (worth c * value w r)
+      lo_eq c q w r =
+          rw (value-add q (minus (times_num c w)) r, value-minus (times_num c w) r, value-times_num c w r)
+            refl
+      hi_eq : (c : Num) (q w : Poly 2) (r : Point R 2)
+          → value (add (times_num c w) (minus q)) r ≡ worth c * value w r + neg (value q r)
+      hi_eq c q w r =
+          rw (value-add (times_num c w) (minus q) r, value-minus q r, value-times_num c w r) refl
+
+  -- moving the point along undoes the shift
+  moved : (k h : ℕ) (q : Poly 2) (r : Point R 2)
+      → value (shift k h q) (move k (neg (whole h)) r) ≡ value q r
+  moved k h q r =
+      rw (value-shift k h q (move k (neg (whole h)) r), move-move k (whole h) r) refl
+
+  moved_line : (k h : ℕ) (p : Piece) (a : Axis) (r : Point R 2)
+      → value (under_line (upper_half k h p) a) (move k (neg (whole h)) r) ≡ value (under_line p a) r
+  unfolding upper_half
+  moved_line k h p x r = moved k h p.weight r
+  moved_line k h p y r = moved k h p.weight r
+  moved_line k h p z r = moved k h p.weight r
+  moved_line k h p nx r = moved k h p.stretch r
+  moved_line k h p ny r = moved k h p.stretch r
+  moved_line k h p nz r = moved k h p.stretch r
+
+  -- a point of a cut piece is on one of its halves
+  halves : (k h : ℕ) (p : Piece) (s : Axis → R) → On p s
+      → ¬ ¬ (On (lower_half k h p) s ⊎ On (upper_half k h p) s)
+  unfolding lower_half upper_half
+  halves k h p s o neither =
+      let r = o.0 in
+      one-zero (O.≤_cases (algebra R) (coordinate k r) (whole h)
+        (λ c. absurd (neither (inl (r, half_low k h p.box r o.1 c, o.2))))
+        (λ c. absurd (neither (inr (move k (neg (whole h)) r, half_high k h p.box r o.1 c, λ a. rw (moved_line k h p a r, moved k h (p.part_of a) r) (o.2 a))))))
+
+  no-way : ¬ (false ≡ true)
+  no-way e = grind
+
+  split_by {m n} : {A : Type m} {B : Type n} → A ⊎ B → (A → ⊥) → (B → ⊥) → ⊥
+  split_by (inl a) f g = f a
+  split_by (inr b) f g = g b
+
+  -- an inequality that cannot fail holds
+  settle : (u v : R) → ¬ ¬ (u ≤ v) → u ≤ v
+  settle u v n = F.≤_stable u v n
+
+  in_either : (f g : Frame) (h : Hull) (s : Axis → R)
+      → within (top f) h ≡ true → within (top g) h ≡ true
+      → ¬ ¬ (Covered f s ⊎ Covered g s) → InHull h s
+  in_either f g h s p q n a =
+      ( settle _ _ (λ no'. n (λ m. split_by m
+          (λ i. no' (widen _ h s p (covered_top f s i) a).0)
+          (λ i. no' (widen _ h s q (covered_top g s i) a).0)))
+      , settle _ _ (λ no'. n (λ m. split_by m
+          (λ i. no' (widen _ h s p (covered_top f s i) a).1)
+          (λ i. no' (widen _ h s q (covered_top g s i) a).1))) )
+
+  undo : (q i w : R) → w * i ≡ 𝟙 → (q * i) * w ≡ q
+  undo q i w e = turn q i w ∙ ap (λ v. q * v) e ∙ once q
+    where
+      turn : (q i w : R) → (q * i) * w ≡ q * (w * i)
+      turn = over (algebra R) 3 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+      once : (q : R) → q * 𝟙 ≡ q
+      once = over (algebra R) 1 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+
+  inside_two : (b : Box 2) (u v : R) → Inside b (at u (at v here))
+      → (𝟘 ≤ u) × (u ≤ whole (size 0 b)) × (𝟘 ≤ v) × (v ≤ whole (size 1 b))
+  unfolding size
+  inside_two (Box.by n (Box.by m Box.one)) u v i = (i.0, i.1, i.2.0, i.2.1)
+
+  flat_value : (b : Box 2) (c c1 c2 : Num) (r : Point R 2)
+      → value (flat_poly b c c1 c2) r ≡ flat_at b (worth c) (worth c1) (worth c2) r
+  unfolding flat_poly value
+  flat_value b c c1 c2 (at u (at v here)) =
+      rw (value-add c (minus (add (scale (size 0 b) c1) (scale (size 1 b) c2))) here,
+          value-minus (add (scale (size 0 b) c1) (scale (size 1 b) c2)) here,
+          value-add (scale (size 0 b) c1) (scale (size 1 b) c2) here,
+          value-scale (size 0 b) c1 here, value-scale (size 1 b) c2 here,
+          value-add c2 c2 here, value-add c1 c1 here)
+        (go _ _ _ _ _ _ _)
+    where
+      go : (c a b u v m n : R)
+          → c + neg (m * a + n * b) + v * (b + b + v * 𝟘) + u * (a + a + v * 𝟘 + u * 𝟘)
+            ≡ c + a * ((u + u) - m) + b * ((v + v) - n)
+      go = over (algebra R) 7 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+
+  grown : (a b : R) → 𝟙 ≤ a → 𝟙 ≤ b → 𝟙 ≤ a * b
+  grown = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) λ h k. lin (h & k & (h ✕ k)) unfold follows in tt
+
+  -- ---- cells with slopes
+  big_whole : (n : ℕ) → leb 1 n ≡ true → 𝟙 ≤ whole {R = R} n
+  big_whole zero e = absurd (no-way e)
+  big_whole (suc n) e = rw (whole-suc n) (go _ (whole_nonneg R n))
+    where
+      go : (x : R) → 𝟘 ≤ x → 𝟙 ≤ x + 𝟙
+      go = over (algebra R) 1 _ λ ρ. simp (reify, fold-rat ρ) λ h. lin h unfold follows in tt
+
+  shrink : (n x : R) → 𝟙 ≤ n → 𝟘 ≤ n * x → 𝟘 ≤ x
+  shrink n m h k = O.≤_cases (algebra R) 𝟘 m (λ c. c) (λ c. go n m h k c)
+    where
+      go : (n x : R) → 𝟙 ≤ n → 𝟘 ≤ n * x → x ≤ 𝟘 → 𝟘 ≤ x
+      go = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) λ h k c. lin (k & (h ✕ c)) unfold follows in tt
+
+  -- how far along, from -1 to 1
+  how_far : (n u : R) → 𝟙 ≤ n → 𝟘 ≤ u → u ≤ n → (S : R) × Unit_ S × ((u + u) - n ≡ n * S)
+  how_far n u h p q =
+      let S = ((u + u) - n) * inv n (inr (pos n h)) in
+      let e : (u + u) - n ≡ n * S = sym (swap n S ∙ undo ((u + u) - n) (inv n (inr (pos n h))) n (F.mul-inv n (inr (pos n h)))) in
+      ( S
+      , ( low S (shrink n (S + 𝟙) h (subst (λ v. 𝟘 ≤ v) (one n S) (subst (λ v. 𝟘 ≤ v + n) e (a u n p))))
+        , high S (shrink n (𝟙 - S) h (subst (λ v. 𝟘 ≤ v) (two n S) (subst (λ v. 𝟘 ≤ n - v) e (b u n q)))) )
+      , e )
+    where
+      pos : (n : R) → 𝟙 ≤ n → 𝟘 < n
+      pos n h = F.<_of_<_of_≤ _ _ _ (zero-lt-one R) h
+      swap : (n s : R) → n * s ≡ s * n
+      swap = over (algebra R) 2 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+      a : (u n : R) → 𝟘 ≤ u → 𝟘 ≤ ((u + u) - n) + n
+      a = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) λ h. lin h unfold follows in tt
+      b : (u n : R) → u ≤ n → 𝟘 ≤ n - ((u + u) - n)
+      b = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) λ h. lin h unfold follows in tt
+      one : (n s : R) → n * s + n ≡ n * (s + 𝟙)
+      one = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+      two : (n s : R) → n - n * s ≡ n * (𝟙 - s)
+      two = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+      low : (s : R) → 𝟘 ≤ s + 𝟙 → neg 𝟙 ≤ s
+      low = over (algebra R) 1 _ λ ρ. simp (reify, fold-rat ρ) λ h. lin h unfold follows in tt
+      high : (s : R) → 𝟘 ≤ 𝟙 - s → s ≤ 𝟙
+      high = over (algebra R) 1 _ λ ρ. simp (reify, fold-rat ρ) λ h. lin h unfold follows in tt
+
+  aligned_sound : (l : Lean) (p : Piece) (s : Axis → R) → aligned l p ≡ true → On p s → Slanted l s
+  unfolding aligned
+  aligned_sound l p s e (at u (at v here), i, o) =
+      let b = (and-eq-true_iff _ _).0 e in
+      let c = (and-eq-true_iff _ _).0 b.0 in
+      let d = (and-eq-true_iff _ _).0 c.1 in
+      let n = size 0 p.box in
+      let m = size 1 p.box in
+      let N : 𝟙 ≤ whole {R = R} n = big_whole n d.0 in
+      let M : 𝟙 ≤ whole {R = R} m = big_whole m d.1 in
+      let r : Point R 2 = at u (at v here) in
+      let U = in_box p.box u v i in
+      let S = how_far (whole n) u N U.0 U.1 in
+      let T = how_far (whole m) v M U.2 U.3 in
+      ( S.0, T.0, S.1, T.1
+      , λ a.
+        let f = (and-eq-true_iff _ _).0 (each_all _ b.1 a) in
+        let w = under_line p a in
+        let q = p.part_of a in
+        let W : 𝟙 ≤ value w r = line_sound p a r i ((and-eq-true_iff _ _).0 c.0) in
+        let R_ = l a in
+        let A = worth {R = R} R_.1.0 in
+        let B = worth {R = R} R_.1.1 in
+        let nm = grown (whole n) (whole m) N M in
+        let L : 𝟘 ≤ value q r + neg ((worth R_.0.0 + (A * S.0 + B * T.0)) * value w r) =
+          shrink (whole n * whole m) _ nm
+            (subst (λ v. 𝟘 ≤ v)
+              (value-add (scale m (scale n q)) (minus (line p a R_ R_.0.0)) r
+                ∙ (ap (λ v. value (scale m (scale n q)) r + v) (value-minus (line p a R_ R_.0.0) r)
+                  ∙ (rw (twice m n q r, line_at p a R_ R_.0.0 u v S.0 T.0 S.2 T.2) (lo _ _ _ _ _ _ _ _ _))))
+              (F.≤_trans _ _ _ (nonneg_sound _ f.0) (low_sound p.box _ r i))) in
+        let H : 𝟘 ≤ (worth R_.0.1 + (A * S.0 + B * T.0)) * value w r + neg (value q r) =
+          shrink (whole n * whole m) _ nm
+            (subst (λ v. 𝟘 ≤ v)
+              (value-add (line p a R_ R_.0.1) (minus (scale m (scale n q))) r
+                ∙ (ap (λ v. value (line p a R_ R_.0.1) r + v) (value-minus (scale m (scale n q)) r)
+                  ∙ (rw (twice m n q r, line_at p a R_ R_.0.1 u v S.0 T.0 S.2 T.2) (hi _ _ _ _ _ _ _ _ _))))
+              (F.≤_trans _ _ _ (nonneg_sound _ f.1) (low_sound p.box _ r i))) in
+        ( s a - (A * S.0 + B * T.0)
+        , (under _ _ _ (over_low _ _ _ _ W (o a) L), above _ _ _ (under_high _ _ _ _ W (o a) H))
+        , back _ _ ) )
+    where
+      line : (p : Piece) (a : Axis) → Range × (Num × Num) → Num → Poly 2
+      line p a r c =
+          mul (flat_poly p.box (scale (size 1 p.box) (scale (size 0 p.box) c)) (scale (size 1 p.box) r.1.0) (scale (size 0 p.box) r.1.1))
+            (under_line p a)
+      twice : (m n : ℕ) (q : Poly 2) (r : Point R 2) → value (scale m (scale n q)) r ≡ whole m * (whole n * value q r)
+      twice m n q r = rw (value-scale m (scale n q) r, value-scale n q r) refl
+      line_at : (p : Piece) (a : Axis) (r : Range × (Num × Num)) (c : Num) (u v S T : R)
+          → (u + u) - whole (size 0 p.box) ≡ whole (size 0 p.box) * S
+          → (v + v) - whole (size 1 p.box) ≡ whole (size 1 p.box) * T
+          → value (line p a r c) (at u (at v here))
+            ≡ ((whole (size 1 p.box) * (whole (size 0 p.box) * worth c)
+                + (whole (size 1 p.box) * worth r.1.0) * (whole (size 0 p.box) * S))
+                + (whole (size 0 p.box) * worth r.1.1) * (whole (size 1 p.box) * T))
+              * value (under_line p a) (at u (at v here))
+      line_at p a r c u v S T e f =
+          let n = size 0 p.box in
+          let m = size 1 p.box in
+          rw (value-mul (flat_poly p.box (scale m (scale n c)) (scale m r.1.0) (scale n r.1.1)) (under_line p a) (at u (at v here)),
+              flat_value p.box (scale m (scale n c)) (scale m r.1.0) (scale n r.1.1) (at u (at v here)),
+              value-scale m (scale n c) here, value-scale n c here, value-scale m r.1.0 here, value-scale n r.1.1 here, e, f)
+            refl
+      lo : (m n q c a b S T w : R)
+          → m * (n * q) + neg (((m * (n * c) + (m * a) * (n * S)) + (n * b) * (m * T)) * w)
+            ≡ (n * m) * (q + neg ((c + (a * S + b * T)) * w))
+      lo = over (algebra R) 9 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+      hi : (m n q c a b S T w : R)
+          → ((m * (n * c) + (m * a) * (n * S)) + (n * b) * (m * T)) * w + neg (m * (n * q))
+            ≡ (n * m) * ((c + (a * S + b * T)) * w + neg q)
+      hi = over (algebra R) 9 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+      under : (c d y : R) → c + d ≤ y → c ≤ y - d
+      under = over (algebra R) 3 _ λ ρ. simp reify λ h. lin h unfold follows in tt
+      above : (c d y : R) → y ≤ c + d → y - d ≤ c
+      above = over (algebra R) 3 _ λ ρ. simp reify λ h. lin h unfold follows in tt
+      back : (y d : R) → y ≡ (y - d) + d
+      back = over (algebra R) 2 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+      in_box : (b : Box 2) (u v : R) → Inside b (at u (at v here))
+          → (𝟘 ≤ u) × (u ≤ whole (size 0 b)) × (𝟘 ≤ v) × (v ≤ whole (size 1 b))
+      in_box b u v i = inside_two b u v i
+
+  fits_sound : (f : Frame) (t : Tree) (s : Axis → R) → fits f t ≡ true → OnTree t s → Covered f s
+  unfolding fits
+  fits_sound (tip h) (leaf p) s e o = fact (around_sound h p s e o)
+  fits_sound (lean l f) (leaf p) s e o =
+      let b = (and-eq-true_iff _ _).0 e in (aligned_sound l p s b.0 o, fits_sound f (leaf p) s b.1 o)
+  fits_sound (lean l f) (fork t u) s e o = absurd (no-way e)
+  fits_sound (split h k c f g) (leaf p) s e o =
+      let b = (and-eq-true_iff _ _).0 e in
+      let w = (and-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 b.0).1 in
+      let v = (and-eq-true_iff _ _).0 b.1 in
+      let either : ¬ ¬ (Covered f s ⊎ Covered g s) = λ neither.
+        halves k c p s o (λ m. split_by m
+          (λ i. neither (inl (fits_sound f (leaf (lower_half k c p)) s v.0 i)))
+          (λ i. neither (inr (fits_sound g (leaf (upper_half k c p)) s v.1 i)))) in
+      (in_either f g h s w.0 w.1 either, either)
+  fits_sound (tip h) (fork t u) s e o = absurd (no-way e)
+  fits_sound (split h k c f g) (fork t u) s e o = absurd (no-way e)
+  fits_sound (join h f g) (leaf p) s e o = absurd (no-way e)
+  fits_sound (join h f g) (fork t u) s e o =
+      let b = (and-eq-true_iff _ _).0 e in
+      let w = (and-eq-true_iff _ _).0 b.0 in
+      let v = (and-eq-true_iff _ _).0 b.1 in
+      let either : ¬ ¬ (Covered f s ⊎ Covered g s) = λ neither.
+        split_by o
+          (λ i. neither (inl (fits_sound f t s v.0 i)))
+          (λ i. neither (inr (fits_sound g u s v.1 i))) in
+      (in_either f g h s w.0 w.1 either, either)
+
+  in_hull : (fs : List Frame) (s : ℕ → Axis → R) → AllCovered fs s
+      → (k : ℕ) → there fs k ≡ true → InHull (hull_of fs k) (s k)
+  unfolding there hull_of
+  in_hull [] s c k e = absurd (no-way e)
+  in_hull (f ∷ fs) s c zero e = covered_top f (s zero) c.0
+  in_hull (f ∷ fs) s c (suc k) e = in_hull fs (λ k. s (suc k)) c.1 k e
+
+  children : (f : Frame) (s : Axis → R) → Covered f s → ¬ ¬ (Covered (left f) s ⊎ Covered (right f) s)
+  unfolding left right
+  children (tip h) s c n = n (inl c)
+  children (lean l f) s c n = children f s c.1 n
+  children (split h k d f g) s c n = c.1 n
+  children (join h f g) s c n = c.1 n
+
+  opened : (k : ℕ) (fs : List Frame) (s : ℕ → Axis → R) → AllCovered fs s
+      → ¬ ¬ (AllCovered (on left k fs) s ⊎ AllCovered (on right k fs) s)
+  unfolding on
+  opened k [] s c n = n (inl tt)
+  opened zero (f ∷ fs) s c n =
+      children f (s zero) c.0 (λ m. split_by m (λ i. n (inl (i, c.1))) (λ i. n (inr (i, c.1))))
+  opened (suc k) (f ∷ fs) s c n =
+      opened k fs (λ k. s (suc k)) c.1
+        (λ m. split_by m (λ i. n (inl (c.0, i))) (λ i. n (inr (c.0, i))))
+
+  -- ---- a frame that fits has points in it
+  lower_in : (k h : ℕ) (p : Piece) (s : Axis → R) → h ≤ₙ size k p.box → On (lower_half k h p) s → On p s
+  unfolding lower_half
+  lower_in k h p s e o = (o.0, from_low k h p.box o.0 e o.1, o.2)
+
+  line_shift : (k h : ℕ) (p : Piece) (a : Axis) (r : Point R 2)
+      → value (under_line (upper_half k h p) a) r ≡ value (under_line p a) (move k (whole h) r)
+  unfolding upper_half
+  line_shift k h p x r = value-shift k h p.weight r
+  line_shift k h p y r = value-shift k h p.weight r
+  line_shift k h p z r = value-shift k h p.weight r
+  line_shift k h p nx r = value-shift k h p.stretch r
+  line_shift k h p ny r = value-shift k h p.stretch r
+  line_shift k h p nz r = value-shift k h p.stretch r
+
+  part_shift : (k h : ℕ) (p : Piece) (a : Axis) (r : Point R 2)
+      → value ((upper_half k h p).part_of a) r ≡ value (p.part_of a) (move k (whole h) r)
+  unfolding upper_half
+  part_shift k h p a r = value-shift k h (p.part_of a) r
+
+  box_upper : (k h : ℕ) (p : Piece) (r : Point R 2) → h ≤ₙ size k p.box
+      → Inside (upper_half k h p).box r → Inside p.box (move k (whole h) r)
+  unfolding upper_half
+  box_upper k h p r e i = from_high k h p.box r e i
+
+  upper_in : (k h : ℕ) (p : Piece) (s : Axis → R) → h ≤ₙ size k p.box → On (upper_half k h p) s → On p s
+  upper_in k h p s e o =
+      ( move k (whole h) o.0
+      , box_upper k h p o.0 e o.1
+      , λ a. rw (sym (line_shift k h p a o.0), sym (part_shift k h p a o.0)) (o.2 a) )
+
+  corner : (h : Hull) (p : Piece) → around h p ≡ true → (s : Axis → R) × On p s
+  unfolding around
+  corner h p e =
+      let r = origin 2 in
+      let i = origin_inside p.box in
+      let b = (and-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 e).0 in
+      let big : (a : Axis) → 𝟘 < value (under_line p a) r =
+        λ a. F.<_of_<_of_≤ _ _ _ (zero-lt-one R) (line_sound p a r i b) in
+      ( (λ a. value (p.part_of a) r * inv (value (under_line p a) r) (inr (big a)))
+      , (r, i, λ a. undo _ _ _ (F.mul-inv _ (inr (big a)))) )
+
+  leb_le : (m n : ℕ) → leb m n ≡ true → m ≤ₙ n
+  leb_le m n e = grind
+
+  a_point : (f : Frame) (t : Tree) → fits f t ≡ true → (s : Axis → R) × OnTree t s
+  unfolding fits
+  a_point (tip h) (leaf p) e = corner h p e
+  a_point (lean l f) (leaf p) e = a_point f (leaf p) ((and-eq-true_iff _ _).0 e).1
+  a_point (lean l f) (fork t u) e = absurd (no-way e)
+  a_point (split h k c f g) (leaf p) e =
+      let b = (and-eq-true_iff _ _).0 e in
+      let l = leb_le _ _ ((and-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 b.0).0).1 in
+      let q = a_point f (leaf (lower_half k c p)) ((and-eq-true_iff _ _).0 b.1).0 in
+      (q.0, lower_in k c p q.0 l q.1)
+  a_point (tip h) (fork t u) e = absurd (no-way e)
+  a_point (split h k c f g) (fork t u) e = absurd (no-way e)
+  a_point (join h f g) (leaf p) e = absurd (no-way e)
+  a_point (join h f g) (fork t u) e =
+      let q = a_point f t ((and-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 e).1).0 in
+      (q.0, inl q.1)
+
+  -- and one in every hull of it
+  reached : (w : List Bool) (f : Frame) (t : Tree) → fits f t ≡ true
+      → (s : Axis → R) × OnTree t s × Covered (follow w f) s
+  unfolding fits follow left right
+  reached [] f t e = let q = a_point f t e in (q.0, q.1, fits_sound f t q.0 e q.1)
+  reached (false ∷ w) (tip h) t e = reached w (tip h) t e
+  reached (true ∷ w) (tip h) t e = reached w (tip h) t e
+  reached (false ∷ w) (lean l f) (leaf p) e = reached (false ∷ w) f (leaf p) ((and-eq-true_iff _ _).0 e).1
+  reached (true ∷ w) (lean l f) (leaf p) e = reached (true ∷ w) f (leaf p) ((and-eq-true_iff _ _).0 e).1
+  reached (false ∷ w) (lean l f) (fork t u) e = absurd (no-way e)
+  reached (true ∷ w) (lean l f) (fork t u) e = absurd (no-way e)
+  reached (false ∷ w) (split h k c f g) (leaf p) e =
+      let b = (and-eq-true_iff _ _).0 e in
+      let l = leb_le _ _ ((and-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 b.0).0).1 in
+      let q = reached w f (leaf (lower_half k c p)) ((and-eq-true_iff _ _).0 b.1).0 in
+      (q.0, lower_in k c p q.0 l q.1, q.2)
+  reached (true ∷ w) (split h k c f g) (leaf p) e =
+      let b = (and-eq-true_iff _ _).0 e in
+      let l = leb_le _ _ ((and-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 b.0).0).1 in
+      let q = reached w g (leaf (upper_half k c p)) ((and-eq-true_iff _ _).0 b.1).1 in
+      (q.0, upper_in k c p q.0 l q.1, q.2)
+  reached (false ∷ w) (split h k c f g) (fork t u) e = absurd (no-way e)
+  reached (true ∷ w) (split h k c f g) (fork t u) e = absurd (no-way e)
+  reached (false ∷ w) (join h f g) (leaf p) e = absurd (no-way e)
+  reached (true ∷ w) (join h f g) (leaf p) e = absurd (no-way e)
+  reached (false ∷ w) (join h f g) (fork t u) e =
+      let q = reached w f t ((and-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 e).1).0 in
+      (q.0, inl q.1, q.2)
+  reached (true ∷ w) (join h f g) (fork t u) e =
+      let q = reached w g u ((and-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 e).1).1 in
+      (q.0, inr q.1, q.2)
+
+  -- ---- totals
+  scaled : (n x y : R) → 𝟘 ≤ n → x ≤ y → n * x ≤ n * y
+  scaled = over (algebra R) 3 _ λ ρ. simp (reify, fold-rat ρ) λ h k. lin (h ✕ k) unfold follows in tt
+
+  level : (b : Box 2) (c : R) (r : Point R 2) → flat_at b c 𝟘 𝟘 r ≡ c
+  level b c (at u (at v here)) = go c _ _
+    where
+      go : (c x y : R) → c + 𝟘 * x + 𝟘 * y ≡ c
+      go = over (algebra R) 3 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+
+  -- the points so far and one more, known by f
+  with_new : (f : Frame) (fs : List Frame) (s : Axis → R) (e : ℕ → Axis → R) → Covered f s → AllCovered fs e
+      → (k : ℕ) → there (tip nowhere ∷ fs) k ≡ true → InHull (hull_of (f ∷ fs) k) (push s e k)
+  unfolding there hull_of
+  with_new f fs s e c d zero h = covered_top f s c
+  with_new f fs s e c d (suc k) h = in_hull fs e d k h
+
+  tally_sound : (t : Term) (fs : List Frame) (e : ℕ → Axis → R) (f : Frame) (p : Tree)
+      → fits f p ≡ true → AllCovered fs e → uses (there (tip nowhere ∷ fs)) t ≡ true
+      → (c : Cuts) × Sums c p (λ s. meaning t (push s e)) (worth (tally t fs f p).0) (worth (tally t fs f p).1)
+  unfolding fits tally plus_range times_area
+  tally_sound t fs e (tip h) (leaf p) i c u =
+      let q = range t (hull_of (tip h ∷ fs)) in
+      ( uncut
+      , ( worth q.0, 𝟘, 𝟘, worth q.1, 𝟘, 𝟘
+        , (λ r s j o.
+          let w = range_sound t (there (tip nowhere ∷ fs)) (hull_of (tip h ∷ fs)) (push s e) u
+            (with_new (tip h) fs s e (fits_sound (tip h) (leaf p) s i (r, j, o)) c) in
+          (rw (level p.box (worth q.0) r) w.0, rw (level p.box (worth q.1) r) w.1))
+        , value-scale (area p) q.0 here
+        , value-scale (area p) q.1 here ) )
+  tally_sound t fs e (split h k d f g) (leaf p) i c u =
+      let b = (and-eq-true_iff _ _).0 i in
+      let l = (and-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 b.0).0 in
+      let v = (and-eq-true_iff _ _).0 b.1 in
+      let P = leaf (lower_half k d p) in
+      let Q = leaf (upper_half k d p) in
+      let m = tally_sound t fs e f P v.0 c u in
+      let n = tally_sound t fs e g Q v.1 c u in
+      ( halve k d m.0 n.0
+      , ( worth (tally t fs f P).0, worth (tally t fs f P).1, worth (tally t fs g Q).0, worth (tally t fs g Q).1
+      , leb_le _ _ l.0, leb_le _ _ l.1, m.1, n.1
+      , value-add (tally t fs f P).0 (tally t fs g Q).0 here
+      , value-add (tally t fs f P).1 (tally t fs g Q).1 here ) )
+  tally_sound t fs e (tip h) (fork a b) i c u = absurd (no-way i)
+  tally_sound t fs e (lean l f) (leaf p) i c u = tally_sound t fs e f (leaf p) ((and-eq-true_iff _ _).0 i).1 c u
+  tally_sound t fs e (lean l f) (fork a b) i c u = absurd (no-way i)
+  tally_sound t fs e (split h k d f g) (fork a b) i c u = absurd (no-way i)
+  tally_sound t fs e (join h f g) (leaf p) i c u = absurd (no-way i)
+  tally_sound t fs e (join h f g) (fork a b) i c u =
+      let v = (and-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 i).1 in
+      let m = tally_sound t fs e f a v.0 c u in
+      let n = tally_sound t fs e g b v.1 c u in
+      ( apart m.0 n.0
+      , ( worth (tally t fs f a).0, worth (tally t fs f a).1, worth (tally t fs g b).0, worth (tally t fs g b).1
+      , m.1, n.1
+      , value-add (tally t fs f a).0 (tally t fs g b).0 here
+      , value-add (tally t fs f a).1 (tally t fs g b).1 here ) )
+
+  number_covered : (r : Range) (v : R) → Within r v → Covered (number_frame r) (number v)
+  unfolding number_frame
+  number_covered r v w =
+      let o : Within (num 0 0, num 0 0) (𝟘 {R = R}) =
+        (rw zero_worth (F.≤_refl _), rw zero_worth (F.≤_refl _)) in
+      fact (λ a. go o a)
+    where
+      go : Within (num 0 0, num 0 0) (𝟘 {R = R}) → (a : Axis)
+          → Within (hull r (num 0 0, num 0 0) (num 0 0, num 0 0) (num 0 0, num 0 0) (num 0 0, num 0 0) (num 0 0, num 0 0) a) (number v a)
+      go o x = w
+      go o y = o
+      go o z = o
+      go o nx = o
+      go o ny = o
+      go o nz = o
+
+  -- ---- totals, sharper
+  -- n / d is f on the piece, and d is at least 1
+  abbrev Fine : Piece → ((Axis → R) → R) → (n d : Poly 2) → Type ℓ
+  Fine p f n d =
+      (r : Point R 2) (s : Axis → R) → Inside p.box r
+        → ((a : Axis) → s a * value (under_line p a) r ≡ value (p.part_of a) r)
+        → (f s * value d r ≡ value n r) × (𝟙 ≤ value d r)
+
+  fine_low : (k h : ℕ) (p : Piece) (f : (Axis → R) → R) (n d : Poly 2) → h ≤ₙ size k p.box
+      → Fine p f n d → Fine (lower_half k h p) f n d
+  unfolding lower_half
+  fine_low k h p f n d l w r s i o = w r s (from_low k h p.box r l i) o
+
+  fine_high : (k h : ℕ) (p : Piece) (f : (Axis → R) → R) (n d : Poly 2) → h ≤ₙ size k p.box
+      → Fine p f n d → Fine (upper_half k h p) f (shift k h n) (shift k h d)
+  unfolding move upper_in
+  fine_high k h p f n d l w r s i o =
+      let u = upper_in k h p s l (r, i, o) in
+      rw (value-shift k h n r, value-shift k h d r) (w (move k (whole h) r) s u.1 u.2)
+
+  adds_sound : (w : Adding) (p : Piece) (f : (Axis → R) → R) (n d : Poly 2)
+      → adds w p.box n d ≡ true → Fine p f n d
+      → (c : Cuts) × Sums c (leaf p) f (worth (adding w (leaf p)).0) (worth (adding w (leaf p)).1)
+  unfolding adds adding plus_range lower_half upper_half
+  adds_sound (flat a a1 a2 c c1 c2) p f n d e w =
+      let b = (and-eq-true_iff _ _).0 e in
+      ( uncut
+      , ( worth a, worth a1, worth a2, worth c, worth c1, worth c2
+        , (λ r s i o.
+          let q = w r s i o in
+          ( over_low _ _ _ _ q.1 q.0
+              (subst (λ v. 𝟘 ≤ v) (lo_eq r) (F.≤_trans _ _ _ (nonneg_sound _ b.0) (low_sound p.box _ r i)))
+          , under_high _ _ _ _ q.1 q.0
+              (subst (λ v. 𝟘 ≤ v) (hi_eq r) (F.≤_trans _ _ _ (nonneg_sound _ b.1) (low_sound p.box _ r i))) ))
+        , value-scale (area p) a here
+        , value-scale (area p) c here ) )
+    where
+      lo_eq : (r : Point R 2) → value (add n (minus (mul (flat_poly p.box a a1 a2) d))) r
+          ≡ value n r + neg (flat_at p.box (worth a) (worth a1) (worth a2) r * value d r)
+      lo_eq r =
+          rw (value-add n (minus (mul (flat_poly p.box a a1 a2) d)) r,
+              value-minus (mul (flat_poly p.box a a1 a2) d) r,
+              value-mul (flat_poly p.box a a1 a2) d r, flat_value p.box a a1 a2 r) refl
+      hi_eq : (r : Point R 2) → value (add (mul (flat_poly p.box c c1 c2) d) (minus n)) r
+          ≡ flat_at p.box (worth c) (worth c1) (worth c2) r * value d r + neg (value n r)
+      hi_eq r =
+          rw (value-add (mul (flat_poly p.box c c1 c2) d) (minus n) r, value-minus n r,
+              value-mul (flat_poly p.box c c1 c2) d r, flat_value p.box c c1 c2 r) refl
+  adds_sound (cut k h w1 w2) p f n d e w =
+      let b = (and-eq-true_iff _ _).0 e in
+      let l = (and-eq-true_iff _ _).0 b.0 in
+      let v = (and-eq-true_iff _ _).0 b.1 in
+      let P = lower_half k h p in
+      let Q = upper_half k h p in
+      let m = adds_sound w1 P f n d v.0 (fine_low k h p f n d (leb_le _ _ l.1) w) in
+      let o = adds_sound w2 Q f (shift k h n) (shift k h d) v.1 (fine_high k h p f n d (leb_le _ _ l.1) w) in
+      ( halve k h m.0 o.0
+      , ( worth (adding w1 (leaf P)).0, worth (adding w1 (leaf P)).1
+        , worth (adding w2 (leaf Q)).0, worth (adding w2 (leaf Q)).1
+        , leb_le _ _ l.0, leb_le _ _ l.1, m.1, o.1
+        , value-add (adding w1 (leaf P)).0 (adding w2 (leaf Q)).0 here
+        , value-add (adding w1 (leaf P)).1 (adding w2 (leaf Q)).1 here ) )
+  adds_sound (pair w1 w2) p f n d e w = absurd (no-way e)
+
+  value-one : (r : Point R 2) → value one_poly r ≡ 𝟙
+  unfolding one_poly value
+  value-one (at u (at v here)) = subst (λ w. w + v * 𝟘 + u * 𝟘 ≡ 𝟙) (sym one_worth) (go u v)
+    where
+      go : (u v : R) → 𝟙 + v * 𝟘 + u * 𝟘 ≡ 𝟙
+      go = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+
+  power_big : (i : ℕ) (w : Poly 2) (r : Point R 2) → 𝟙 ≤ value w r → 𝟙 ≤ value (power i w) r
+  unfolding power
+  power_big zero w r h = rw (value-one r) (F.≤_refl _)
+  power_big (suc i) w r h = rw (value-mul w (power i w) r) (grown _ _ h (power_big i w r h))
+
+  power_add : (i j : ℕ) (w : Poly 2) (r : Point R 2)
+      → value (power (i +ₙ j) w) r ≡ value (power i w) r * value (power j w) r
+  unfolding power
+  power_add zero j w r = rw (zero-add j, value-one r) (sym (go _))
+    where
+      go : (a : R) → 𝟙 * a ≡ a
+      go = over (algebra R) 1 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+  power_add (suc i) j w r =
+      rw (suc-add i j, value-mul w (power (i +ₙ j) w) r, value-mul w (power i w) r, power_add i j w r) (go _ _ _)
+    where
+      go : (a b c : R) → a * (b * c) ≡ (a * b) * c
+      go = over (algebra R) 3 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+
+  lines_add : (p : Piece) (i j k l : ℕ) (r : Point R 2)
+      → value (lines p (i +ₙ k) (j +ₙ l)) r ≡ value (lines p i j) r * value (lines p k l) r
+  unfolding lines
+  lines_add p i j k l r =
+      rw (value-mul (power (i +ₙ k) p.weight) (power (j +ₙ l) p.stretch) r,
+          value-mul (power i p.weight) (power j p.stretch) r,
+          value-mul (power k p.weight) (power l p.stretch) r,
+          power_add i k p.weight r, power_add j l p.stretch r) (go _ _ _ _)
+    where
+      go : (a b c d : R) → (a * b) * (c * d) ≡ (a * c) * (b * d)
+      go = over (algebra R) 4 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+
+  -- the ratio is worth v at r
+  abbrev Worth : Piece → Point R 2 → Ratio → R → Type ℓ
+  Worth p r a v = v * value (lines p a.i a.j) r ≡ value a.over_ r
+
+  same_eq : (m n : ℕ) → same m n ≡ true → m ≡ n
+  unfolding same
+  same_eq m n e = grind
+
+  times_worth : (p : Piece) (r : Point R 2) (a b : Ratio) (x y : R) → Worth p r a x → Worth p r b y
+      → Worth p r (times_ratio a b) (x * y)
+  unfolding times_ratio
+  times_worth p r a b v w h k =
+      rw (lines_add p a.i a.j b.i b.j r, value-mul a.over_ b.over_ r, sym h, sym k) (go _ _ _ _)
+    where
+      go : (x y c d : R) → (x * y) * (c * d) ≡ (x * c) * (y * d)
+      go = over (algebra R) 4 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+
+  plus_worth : (p : Piece) (r : Point R 2) (a b : Ratio) (x y : R) → Worth p r a x → Worth p r b y
+      → Worth p r (plus_ratio p a b) (x + y)
+  unfolding plus_ratio
+  plus_worth p r a b v w h k = go (same a.i b.i && same a.j b.j) refl
+    where
+      one_line : (x y c : R) → (x + y) * c ≡ x * c + y * c
+      one_line = over (algebra R) 3 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+      two_lines : (x y c d : R) → (x + y) * (c * d) ≡ (x * c) * d + (y * d) * c
+      two_lines = over (algebra R) 4 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+      go : (t : Bool) → (same a.i b.i && same a.j b.j) ≡ t
+          → Worth p r
+            (cond t (record { over_ = add a.over_ b.over_; i = a.i; j = a.j })
+              (record
+                { over_ = add (mul a.over_ (lines p b.i b.j)) (mul b.over_ (lines p a.i a.j))
+                ; i = a.i +ₙ b.i
+                ; j = a.j +ₙ b.j }))
+            (v + w)
+      go true e =
+          let q = (and-eq-true_iff _ _).0 e in
+          let k' : w * value (lines p a.i a.j) r ≡ value b.over_ r =
+            rw (same_eq _ _ q.0, same_eq _ _ q.1) k in
+          rw (value-add a.over_ b.over_ r, sym h, sym k') (one_line _ _ _)
+      go false e =
+          rw (lines_add p a.i a.j b.i b.j r,
+              value-add (mul a.over_ (lines p b.i b.j)) (mul b.over_ (lines p a.i a.j)) r,
+              value-mul a.over_ (lines p b.i b.j) r, value-mul b.over_ (lines p a.i a.j) r, sym h, sym k)
+            (two_lines _ _ _ _)
+
+  unit_ : (x w : R) → x * ((w * 𝟙) * 𝟙) ≡ x * w
+  unit_ = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+  unit' : (x w : R) → x * (𝟙 * (w * 𝟙)) ≡ x * w
+  unit' = over (algebra R) 2 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+  place : (p : Piece) (r : Point R 2) (v : R) → v * value (lines p 1 0) r ≡ v * value p.weight r
+  unfolding lines power
+  place p r v =
+      rw (value-mul (mul p.weight one_poly) one_poly r, value-mul p.weight one_poly r, value-one r)
+        (unit_ _ _)
+  way : (p : Piece) (r : Point R 2) (v : R) → v * value (lines p 0 1) r ≡ v * value p.stretch r
+  unfolding lines power
+  way p r v =
+      rw (value-mul one_poly (mul p.stretch one_poly) r, value-mul p.stretch one_poly r, value-one r)
+        (unit' _ _)
+
+  once : (x : R) → x * (𝟙 * 𝟙) ≡ x
+  once = over (algebra R) 1 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+  lone : (p : Piece) (x : R) (r : Point R 2) → x * value (lines p 0 0) r ≡ x
+  unfolding lines power
+  lone p v r = rw (value-mul one_poly one_poly r, value-one r) (once v)
+  flat_ : (x u v : R) → x + v * 𝟘 + u * 𝟘 ≡ x
+  flat_ = over (algebra R) 3 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+  const : (a b : ℕ) (r : Point R 2) → value (cons (cons (num a b) nil) nil) r ≡ whole a - whole b
+  unfolding value
+  const a b (at u (at v here)) = flat_ _ u v
+
+  ratio_sound : (t : Term) (p : Piece) (r : Point R 2) (s : Axis → R) (e : ℕ → Axis → R)
+      → uses only_last t ≡ true
+      → ((a : Axis) → s a * value (under_line p a) r ≡ value (p.part_of a) r)
+      → Worth p r (ratio p t) (meaning t (push s e))
+  unfolding ratio uses meaning only_last
+  ratio_sound (of zero a) p r s e u o = go a
+    where
+      go : (a : Axis) → s a * value (lines p (cond (is_place a) 1 0) (cond (is_place a) 0 1)) r ≡ value (p.part_of a) r
+      go x = place p r (s x) ∙ o x
+      go y = place p r (s y) ∙ o y
+      go z = place p r (s z) ∙ o z
+      go nx = way p r (s nx) ∙ o nx
+      go ny = way p r (s ny) ∙ o ny
+      go nz = way p r (s nz) ∙ o nz
+  ratio_sound (of (suc k) a) p r s e u o = absurd (no-way u)
+  ratio_sound (lit a b) p r s e u o = lone p (whole a - whole b) r ∙ sym (const a b r)
+  ratio_sound (plus t u) p r s e h o =
+      let b = (and-eq-true_iff _ _).0 h in
+      plus_worth p r (ratio p t) (ratio p u) _ _ (ratio_sound t p r s e b.0 o) (ratio_sound u p r s e b.1 o)
+  ratio_sound (times t u) p r s e h o =
+      let b = (and-eq-true_iff _ _).0 h in
+      times_worth p r (ratio p t) (ratio p u) _ _ (ratio_sound t p r s e b.0 o) (ratio_sound u p r s e b.1 o)
+  ratio_sound (minus_ t) p r s e h o =
+      rw (value-minus (ratio p t).over_ r, sym (ratio_sound t p r s e h o)) (go _ _)
+    where
+      go : (x c : R) → neg x * c ≡ neg (x * c)
+      go = over (algebra R) 2 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+  ratio_sound (square t) p r s e h o =
+      let w = ratio_sound t p r s e h o in times_worth p r (ratio p t) (ratio p t) _ _ w w
+
+  big_lines : (p : Piece) (i j : ℕ) (r : Point R 2) → (𝟙 ≤ value p.weight r) × (𝟙 ≤ value p.stretch r)
+      → 𝟙 ≤ value (lines p i j) r
+  unfolding lines
+  big_lines p i j r b =
+      rw (value-mul (power i p.weight) (power j p.stretch) r)
+        (grown _ _ (power_big _ _ r b.0) (power_big _ _ r b.1))
+
+  tip_big : (h : Hull) (p : Piece) → around h p ≡ true → (r : Point R 2) → Inside p.box r
+      → (𝟙 ≤ value p.weight r) × (𝟙 ≤ value p.stretch r)
+  unfolding around
+  tip_big h p e r i =
+      let b = (and-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 e).0 in
+      (line_sound p x r i b, line_sound p nx r i b)
+
+  -- a frame that fits a piece: its divisors are at least 1 on all of it
+  lines_big : (f : Frame) (p : Piece) → fits f (leaf p) ≡ true → (r : Point R 2) → Inside p.box r
+      → (𝟙 ≤ value p.weight r) × (𝟙 ≤ value p.stretch r)
+  unfolding fits lower_half upper_half
+  lines_big (tip h) p e r i = tip_big h p e r i
+  lines_big (lean l f) p e r i = lines_big f p ((and-eq-true_iff _ _).0 e).1 r i
+  lines_big (split h k c f g) p e r i =
+      let v = (and-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 e).1 in
+      let lo : coordinate k r ≤ whole c → (𝟙 ≤ value p.weight r) × (𝟙 ≤ value p.stretch r) =
+        λ q. lines_big f (lower_half k c p) v.0 r (half_low k c p.box r i q) in
+      let hi : whole c ≤ coordinate k r → (𝟙 ≤ value p.weight r) × (𝟙 ≤ value p.stretch r) =
+        λ q.
+        rw (sym (moved k c p.weight r), sym (moved k c p.stretch r))
+          (lines_big g (upper_half k c p) v.1 (move k (neg (whole c)) r) (half_high k c p.box r i q)) in
+      ( F.≤_stable _ _ (λ n. one-zero (O.≤_cases (algebra R) (coordinate k r) (whole c)
+          (λ q. absurd (n (lo q).0)) (λ q. absurd (n (hi q).0))))
+      , F.≤_stable _ _ (λ n. one-zero (O.≤_cases (algebra R) (coordinate k r) (whole c)
+          (λ q. absurd (n (lo q).1)) (λ q. absurd (n (hi q).1)))) )
+  lines_big (join h f g) p e r i = absurd (no-way e)
+
+  join_fits : (h : Hull) (a b : Frame) (t1 t2 : Tree) → fits (join h a b) (fork t1 t2) ≡ true
+      → (fits a t1 ≡ true) × (fits b t2 ≡ true)
+  unfolding fits
+  join_fits h a b t1 t2 e = (and-eq-true_iff _ _).0 ((and-eq-true_iff _ _).0 e).1
+
+  adds_all_sound : (w : Adding) (t : Term) (e : ℕ → Axis → R) (f : Frame) (p : Tree)
+      → fits f p ≡ true → uses only_last t ≡ true → adds_all w t p ≡ true
+      → (c : Cuts) × Sums c p (λ s. meaning t (push s e)) (worth (adding w p).0) (worth (adding w p).1)
+  unfolding adds_all adding plus_range fits
+  adds_all_sound w t e f (leaf p) i u h =
+      adds_sound w p _ (ratio p t).over_ (lines p (ratio p t).i (ratio p t).j) (at_leaf w h)
+        (λ r s j o. (ratio_sound t p r s e u o, big_lines p (ratio p t).i (ratio p t).j r (lines_big f p i r j)))
+    where
+      at_leaf : (w : Adding) → adds_all w t (leaf p) ≡ true
+          → adds w p.box (ratio p t).over_ (lines p (ratio p t).i (ratio p t).j) ≡ true
+      at_leaf (flat a a1 a2 c c1 c2) h = h
+      at_leaf (cut k h' l r) h = h
+      at_leaf (pair l r) h = h
+  adds_all_sound (flat a a1 a2 c c1 c2) t e f (fork t1 t2) i u h = absurd (no-way h)
+  adds_all_sound (cut k l m n) t e f (fork t1 t2) i u h = absurd (no-way h)
+  adds_all_sound (pair l r) t e (tip g) (fork t1 t2) i u h = absurd (no-way i)
+  adds_all_sound (pair l r) t e (lean g a) (fork t1 t2) i u h = absurd (no-way i)
+  adds_all_sound (pair l r) t e (split g k c a b) (fork t1 t2) i u h = absurd (no-way i)
+  adds_all_sound (pair l r) t e (join g a b) (fork t1 t2) i u h =
+      let v = (and-eq-true_iff _ _).0 h in
+      let w = join_fits g a b t1 t2 i in
+      let m = adds_all_sound l t e a t1 w.0 u v.0 in
+      let n = adds_all_sound r t e b t2 w.1 u v.1 in
+      ( apart m.0 n.0
+      , ( worth (adding l t1).0, worth (adding l t1).1, worth (adding r t2).0, worth (adding r t2).1
+        , m.1, n.1
+        , value-add (adding l t1).0 (adding r t2).0 here
+        , value-add (adding l t1).1 (adding r t2).1 here ) )
+
+  -- ---- formulas
+  -- a formula that cannot fail holds
+  stable : (ts : List Tree) (f : Form) (e : ℕ → Axis → R) → ¬ ¬ Truth ts f e → Truth ts f e
+  stable ts (positive_ t) e n = fact (λ h. n (λ g. taken g h))
+  stable ts (nonneg_ t) e n = fact (settle _ _ (λ h. n (λ g. h (taken g))))
+  stable ts (both f g) e n =
+      (stable ts f e (λ h. n (λ q. h q.0)), stable ts g e (λ h. n (λ q. h q.1)))
+  stable ts (either f g) e n = λ h. n (λ q. q h)
+  stable ts (every i f) e n = λ s o. stable ts f (push s e) (λ h. n (λ q. h (q s o)))
+  stable ts (some i f) e n = λ h. n (λ q. q h)
+  stable ts (total i t f) e n = λ v o. stable ts f (push (number v) e) (λ h. n (λ q. h (q v o)))
+
+  fits_at : (gs : List Frame) (ts : List Tree) (i : ℕ) → fit_all gs ts ≡ true → there gs i ≡ true
+      → fits (frame_at gs i) (tree_at ts i) ≡ true
+  unfolding fit_all there frame_at tree_at
+  fits_at [] ts i e h = absurd (no-way h)
+  fits_at (g ∷ gs) [] i e h = absurd (no-way e)
+  fits_at (g ∷ gs) (t ∷ ts) zero e h = ((and-eq-true_iff _ _).0 e).0
+  fits_at (g ∷ gs) (t ∷ ts) (suc i) e h = fits_at gs ts i ((and-eq-true_iff _ _).0 e).1 h
+
+  still : (x : R) → x ≡ x + (worth (num 0 0) * 𝟘 + worth (num 0 0) * 𝟘)
+  still m = rw zero_worth (go m)
+    where
+      go : (x : R) → x ≡ x + (𝟘 * 𝟘 + 𝟘 * 𝟘)
+      go = over (algebra R) 1 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+
+  middle : Unit_ (𝟘 {R = R})
+  middle = (go 𝟘 (F.≤_refl _), F.≤_of_< _ _ (zero-lt-one R))
+    where
+      go : (x : R) → 𝟘 ≤ x → neg 𝟙 ≤ x
+      go = over (algebra R) 1 _ λ ρ. simp (reify, fold-rat ρ) λ h. lin h unfold follows in tt
+
+  plain : (h : Hull) (s : Axis → R) → InHull h s → Slanted (λ a. (h a, (num 0 0, num 0 0))) s
+  plain h s i = (𝟘, 𝟘, middle, middle, λ a. (s a, i a, still (s a)))
+
+  seen_at : (f : Frame) (s : Axis → R) → Covered f s → Slanted (look_at f) s
+  unfolding look_at top
+  seen_at (tip h) s c = plain h s (taken c)
+  seen_at (lean l f) s c = c.0
+  seen_at (split h k d f g) s c = plain h s c.0
+  seen_at (join h f g) s c = plain h s c.0
+
+  abbrev ahead : R → (ℕ → R) → ℕ → R
+  ahead m s zero = m
+  ahead m s (suc k) = s k
+
+  -- where every point is along its cell
+  seen : (fs : List Frame) (e : ℕ → Axis → R) → AllCovered fs e
+      → (s : ℕ → R) × (t : ℕ → R) × ((k : ℕ) → Unit_ (s k) × Unit_ (t k)) × Seen (there fs) (look_of fs) s t e
+  unfolding there look_of
+  seen [] e c = ((λ k. 𝟘), (λ k. 𝟘), (λ k. (middle, middle)), λ k h. absurd (no-way h))
+  seen (f ∷ fs) e c =
+      let q = seen_at f (e zero) c.0 in
+      let r = seen fs (λ k. e (suc k)) c.1 in
+      (ahead q.0 r.0, ahead q.1 r.1, both_in q.0 q.1 r.0 r.1 q.2 q.3 r.2, joined f fs e q r)
+    where
+      both_in : (x y : R) (s t : ℕ → R) → Unit_ x → Unit_ y → ((k : ℕ) → Unit_ (s k) × Unit_ (t k))
+          → (k : ℕ) → Unit_ (ahead x s k) × Unit_ (ahead y t k)
+      both_in m n s t p q r zero = (p, q)
+      both_in m n s t p q r (suc k) = r k
+      joined : (f : Frame) (fs : List Frame) (e : ℕ → Axis → R) (q : Slanted (look_at f) (e zero))
+          (r : (s : ℕ → R) × (t : ℕ → R) × ((k : ℕ) → Unit_ (s k) × Unit_ (t k)) × Seen (there fs) (look_of fs) s t (λ k. e (suc k)))
+          → Seen (there (f ∷ fs)) (look_of (f ∷ fs)) (ahead q.0 r.0) (ahead q.1 r.1) e
+      joined f fs e q r zero h a = q.4 a
+      joined f fs e q r (suc k) h a = r.3 k h a
+
+  sharply_sound : (ts : List Tree) (f : Form) (fs : List Frame) (e : ℕ → Axis → R)
+      → AllCovered fs e → sharply f fs ≡ true → Truth ts f e
+  unfolding sharply
+  sharply_sound ts (positive_ t) fs e c h =
+      let b = (and-eq-true_iff _ _).0 h in
+      let w = seen fs e c in
+      let r = least_sound _ w.0 w.1 _ w.2 (slant_sound t (there fs) (look_of fs) w.0 w.1 e w.2 b.0 w.3) in
+      fact (λ k. positive_sound (least (slant t (look_of fs))) b.1 (F.≤_trans _ _ _ r k))
+  sharply_sound ts (nonneg_ t) fs e c h =
+      let b = (and-eq-true_iff _ _).0 h in
+      let w = seen fs e c in
+      let r = least_sound _ w.0 w.1 _ w.2 (slant_sound t (there fs) (look_of fs) w.0 w.1 e w.2 b.0 w.3) in
+      fact (F.≤_trans _ _ _ (nonneg_sound _ b.1) r)
+  sharply_sound ts (both f g) fs e c h = absurd (no-way h)
+  sharply_sound ts (either f g) fs e c h = absurd (no-way h)
+  sharply_sound ts (every i f) fs e c h = absurd (no-way h)
+  sharply_sound ts (some i f) fs e c h = absurd (no-way h)
+  sharply_sound ts (total i t f) fs e c h = absurd (no-way h)
+
+  settled_sound : (ts : List Tree) (f : Form) (fs : List Frame) (e : ℕ → Axis → R)
+      → AllCovered fs e → settled f fs ≡ true → Truth ts f e
+  unfolding settled
+  settled_sound ts (positive_ t) fs e c h =
+      let b = (and-eq-true_iff _ _).0 h in
+      let r = range_sound t (there fs) (hull_of fs) e b.0 (in_hull fs e c) in
+      fact (λ k. positive_sound (range t (hull_of fs)).0 b.1 (F.≤_trans _ _ _ r.0 k))
+  settled_sound ts (nonneg_ t) fs e c h =
+      let b = (and-eq-true_iff _ _).0 h in
+      let r = range_sound t (there fs) (hull_of fs) e b.0 (in_hull fs e c) in
+      fact (F.≤_trans _ _ _ (nonneg_sound _ b.1) r.0)
+  settled_sound ts (both f g) fs e c h = absurd (no-way h)
+  settled_sound ts (either f g) fs e c h = absurd (no-way h)
+  settled_sound ts (every i f) fs e c h = absurd (no-way h)
+  settled_sound ts (some i f) fs e c h = absurd (no-way h)
+  settled_sound ts (total i t f) fs e c h = absurd (no-way h)
+
+  walk_sound : (ts : List Tree) (gs : List Frame) → fit_all gs ts ≡ true
+      → (w : Walk) (f : Form) (fs : List Frame) (e : ℕ → Axis → R)
+      → AllCovered fs e → walk ts gs f fs w ≡ true → Truth ts f e
+  unfolding walk
+  walk_sound ts gs fit yes f fs e c h = settled_sound ts f fs e c h
+  walk_sound ts gs fit sharp f fs e c h = sharply_sound ts f fs e c h
+  walk_sound ts gs fit (open_ k p q) f fs e c h =
+      let b = (and-eq-true_iff _ _).0 h in
+      stable ts f e (λ no'. opened k fs e c (λ m. split_by m
+        (λ i. no' (walk_sound ts gs fit p f (on left k fs) e i b.0))
+        (λ i. no' (walk_sound ts gs fit q f (on right k fs) e i b.1))))
+  walk_sound ts gs fit (two p q) (both f g) fs e c h =
+      let b = (and-eq-true_iff _ _).0 h in
+      (walk_sound ts gs fit p f fs e c b.0, walk_sound ts gs fit q g fs e c b.1)
+  walk_sound ts gs fit (first p) (either f g) fs e c h = λ n. n.0 (walk_sound ts gs fit p f fs e c h)
+  walk_sound ts gs fit (second p) (either f g) fs e c h = λ n. n.1 (walk_sound ts gs fit p g fs e c h)
+  walk_sound ts gs fit (next p) (every i f) fs e c h =
+      let b = (and-eq-true_iff _ _).0 h in
+      λ s o. walk_sound ts gs fit p f (frame_at gs i ∷ fs) (push s e)
+        (fits_sound (frame_at gs i) (tree_at ts i) s (fits_at gs ts i fit b.0) o, c) b.1
+  walk_sound ts gs fit (next p) (total i t f) fs e c h =
+      let b = (and-eq-true_iff _ _).0 h in
+      let u = (and-eq-true_iff _ _).0 b.0 in
+      let r = tally t fs (frame_at gs i) (tree_at ts i) in
+      let m = tally_sound t fs e (frame_at gs i) (tree_at ts i) (fits_at gs ts i fit u.0) c u.1 in
+      λ v o. walk_sound ts gs fit p f (number_frame r ∷ fs) (push (number v) e)
+        (number_covered r v (o m.0 (worth r.0) (worth r.1) m.1), c) b.1
+  walk_sound ts gs fit (measure m p) (total i t f) fs e c h =
+      let b = (and-eq-true_iff _ _).0 h in
+      let u = (and-eq-true_iff _ _).0 b.0 in
+      let v = (and-eq-true_iff _ _).0 u.0 in
+      let r = adding m (tree_at ts i) in
+      let q = adds_all_sound m t e (frame_at gs i) (tree_at ts i) (fits_at gs ts i fit v.0) v.1 u.1 in
+      λ v o. walk_sound ts gs fit p f (number_frame r ∷ fs) (push (number v) e)
+        (number_covered r v (o q.0 (worth r.0) (worth r.1) q.1), c) b.1
+  walk_sound ts gs fit (pick w p) (some i f) fs e c h =
+      let b = (and-eq-true_iff _ _).0 h in
+      let q = reached w (frame_at gs i) (tree_at ts i) (fits_at gs ts i fit b.0) in
+      λ n. n q.0 q.1
+        (walk_sound ts gs fit p f (follow w (frame_at gs i) ∷ fs) (push q.0 e) (q.2, c) b.1)
+  walk_sound ts gs fit (two p q) (either f g) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (two p q) (every i f) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (two p q) (some i f) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (two p q) (total i t f) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (two p q) (positive_ t) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (two p q) (nonneg_ t) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (first p) (both f g) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (first p) (every i f) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (first p) (some i f) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (first p) (total i t f) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (first p) (positive_ t) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (first p) (nonneg_ t) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (second p) (both f g) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (second p) (every i f) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (second p) (some i f) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (second p) (total i t f) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (second p) (positive_ t) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (second p) (nonneg_ t) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (next p) (both f g) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (next p) (either f g) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (next p) (some i f) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (next p) (positive_ t) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (next p) (nonneg_ t) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (pick w p) (both f g) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (pick w p) (either f g) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (pick w p) (every i f) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (pick w p) (total i t f) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (pick w p) (positive_ t) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (pick w p) (nonneg_ t) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (measure m p) (both f g) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (measure m p) (either f g) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (measure m p) (every i f) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (measure m p) (some i f) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (measure m p) (positive_ t) fs e c h = absurd (no-way h)
+  walk_sound ts gs fit (measure m p) (nonneg_ t) fs e c h = absurd (no-way h)
+
+-- THE THEOREM. If the frames fit the parts and the proof walks, the formula is true of the parts.
+pub proven {ℓ} : (R : Type ℓ) ⦃𝓕 : OrderedField R⦄ (ts : List Tree) (f : Form) (gs : List Frame) (w : Walk)
+    → fit_all gs ts ≡ true → walk ts gs f [] w ≡ true → Holds R ts f
+proven R ts f gs w fit h = walk_sound ts gs fit w f [] (λ k a. 𝟘) tt h
+
+pub fit_more : (f : Frame) (fs : List Frame) (t : Tree) (ts : List Tree)
+    → fits f t ≡ true → fit_all fs ts ≡ true → fit_all (f ∷ fs) (t ∷ ts) ≡ true
+unfolding fit_all
+fit_more f fs t ts a b = (and-eq-true_iff _ _).1 (a, b)
+
+pub fit_none : fit_all [] [] ≡ true
+unfolding fit_all
+fit_none = refl
+
+-- the same, for a part and a proof written in several modules
+pub fit_join : (h : Hull) (f g : Frame) (s t : Tree) → (within (top f) h && within (top g) h) ≡ true
+    → fits f s ≡ true → fits g t ≡ true → fits (join h f g) (fork s t) ≡ true
+unfolding fits
+fit_join h f g s t e a b = (and-eq-true_iff _ _).1 (e, (and-eq-true_iff _ _).1 (a, b))
+
+pub walk_both : {a b : Bool} → a ≡ true → b ≡ true → (a && b) ≡ true
+walk_both {a} {b} p q = (and-eq-true_iff a b).1 (p, q)
+
+-- a total, part by part
+pub sum_join : (l r : Adding) (t : Term) (a b : Tree) → adds_all l t a ≡ true → adds_all r t b ≡ true
+    → adds_all (pair l r) t (fork a b) ≡ true
+unfolding adds_all
+sum_join l r t a b p q = (and-eq-true_iff _ _).1 (p, q)
+
+pub total_join : (l r : Adding) (a b : Tree) (m n : Range) → adding l a ≡ m → adding r b ≡ n
+    → adding (pair l r) (fork a b) ≡ plus_range m n
+unfolding adding
+total_join l r a b m n p q = ap (λ s. plus_range s (adding r b)) p ∙ ap (λ s. plus_range m s) q
+
+pub walk_measure : (ts : List Tree) (gs : List Frame) (i : ℕ) (t : Term) (f : Form) (fs : List Frame) (m : Adding)
+    (p : Walk) (r : Range) → (there gs i && uses only_last t) ≡ true → adds_all m t (tree_at ts i) ≡ true
+    → adding m (tree_at ts i) ≡ r → walk ts gs f (number_frame r ∷ fs) p ≡ true
+    → walk ts gs (total i t f) fs (measure m p) ≡ true
+unfolding walk
+walk_measure ts gs i t f fs m p r a b e w =
+    (and-eq-true_iff _ _).1
+      ( (and-eq-true_iff _ _).1 (a, b)
+      , subst (λ s. walk ts gs f (number_frame s ∷ fs) p ≡ true) (sym e) w )

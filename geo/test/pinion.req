@@ -1,0 +1,7 @@
+# made by tools/rack.py: every point of the pinion is left of the zigzag
+require every t from -0.027 to 0.027: every p on 1:
+  let q = t^2: let r = (1 + q)^3: let a = x(p) - 20 mm: let b = y(p):
+  let c = 1 - 15 * q + 15 * q^2 - q^3: let s = t * (6 - 20 * q + 6 * q^2):
+  let u = a * c - b * s - 20 mm * q * (18 - 12 * q + 2 * q^2):
+  let v = b * c + a * s - 20 mm * t * q * (38 + 12 * q + 6 * q^2):
+  u < -2.25 mm * r or (u < 2.25 mm * r and ((0.36397 * u + v < -10.995570 mm * r and 0.36397 * u - v < 14.137170 mm * r) or (0.36397 * u + v < -4.712385 mm * r and 0.36397 * u - v < 7.853985 mm * r) or (0.36397 * u + v < 1.570800 mm * r and 0.36397 * u - v < 1.570800 mm * r) or (0.36397 * u + v < 7.853985 mm * r and 0.36397 * u - v < -4.712385 mm * r) or (0.36397 * u + v < 14.137170 mm * r and 0.36397 * u - v < -10.995570 mm * r)))

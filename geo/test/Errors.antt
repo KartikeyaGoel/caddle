@@ -1,0 +1,50 @@
+-- ANY MANUFACTURING ERROR. However the surfaces of the two bodies come out, as long as each point is
+-- within 0.02 mm of where it was drawn, the bodies stay more than 0.01 mm apart.
+-- (Lengths are in millionths of a millimetre.)
+from geo.Facts1 use answer1
+from geo.Facts1_Parts use body0, body1
+from geo.Shape use Axis, Fact, OnTree, Site, Tree, fact, meaning, tree_at, x, y, z, nx, ny, nz
+from reals.Field.CompleteField use OrderedField, neg, whole, 𝟘, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.Solve use algebra, con, fold-rat, follows, lin, of_<, over, refute, reify, square, var, ⊖, ◌&◌, ◌⊕◌, ◌⊗◌
+from reals.Rational.Rat use ◌//◌
+
+mod _ {ℓ} (R : Type ℓ) ⦃𝓕 : OrderedField R⦄ where
+  -- ---- THE CLAIM
+  abbrev apart² : Site {R = R} → Site {R = R} → R
+  apart² p q = (p x - q x) * (p x - q x) + (p y - q y) * (p y - q y) + (p z - q z) * (p z - q z)
+
+  -- a body as made: any function at all that takes each drawn point to within 0.02 mm of itself
+  abbrev Made : Tree → (Site {R = R} → Site {R = R}) → Type ℓ
+  Made body made = (p : Site) → OnTree body p → apart² p (made p) ≤ whole 400000000
+
+  abbrev ApartHoweverMade : Tree → Tree → Type ℓ
+  ApartHoweverMade a b =
+      (f g : Site {R = R} → Site {R = R}) → Made a f → Made b g
+        → (p : Site) → OnTree a p → (q : Site) → OnTree b q → ¬ (apart² (f p) (g q) ≤ whole 100000000)
+
+  -- ---- the proof
+  said : {A : Type 0} → Fact {ℓ} A → A
+  said (fact a) = a
+
+  -- 0.02 + 0.01 + 0.02 = 0.05
+  three_steps : (a b c d e f g h i j k l : R)
+      → (a - d) * (a - d) + (b - e) * (b - e) + (c - f) * (c - f) ≤ whole 400000000
+      → (g - j) * (g - j) + (h - k) * (h - k) + (i - l) * (i - l) ≤ whole 400000000
+      → (d - j) * (d - j) + (e - k) * (e - k) + (f - l) * (f - l) ≤ whole 100000000
+      → (g + neg a) * (g + neg a) + (h + neg b) * (h + neg b) + (i + neg c) * (i + neg c) + (whole 0 - whole 2500000000) ≤ 𝟘
+  three_steps = over (algebra R) 12 _ λ ρ. simp (reify, fold-rat ρ) λ u v w.
+      lin (u & v & w
+        & square ((var 0 ⊕ ⊖ (var 3)) ⊕ (var 6 ⊕ ⊖ (var 9)))
+        & square ((var 1 ⊕ ⊖ (var 4)) ⊕ (var 7 ⊕ ⊖ (var 10)))
+        & square ((var 2 ⊕ ⊖ (var 5)) ⊕ (var 8 ⊕ ⊖ (var 11)))
+        & square ((var 0 ⊕ ⊖ (var 3)) ⊕ con (2 // 1) ⊗ (var 9 ⊕ ⊖ (var 3)))
+        & square ((var 1 ⊕ ⊖ (var 4)) ⊕ con (2 // 1) ⊗ (var 10 ⊕ ⊖ (var 4)))
+        & square ((var 2 ⊕ ⊖ (var 5)) ⊕ con (2 // 1) ⊗ (var 11 ⊕ ⊖ (var 5)))
+        & square ((var 6 ⊕ ⊖ (var 9)) ⊕ con (2 // 1) ⊗ (var 3 ⊕ ⊖ (var 9)))
+        & square ((var 7 ⊕ ⊖ (var 10)) ⊕ con (2 // 1) ⊗ (var 4 ⊕ ⊖ (var 10)))
+        & square ((var 8 ⊕ ⊖ (var 11)) ⊕ con (2 // 1) ⊗ (var 5 ⊕ ⊖ (var 11)))) unfold follows in tt
+
+  pub apart : ApartHoweverMade body0 body1
+  unfolding meaning tree_at
+  apart f g mf mg p i q j k = said (answer1 R p i q j)
+      (three_steps (p x) (p y) (p z) (f p x) (f p y) (f p z) (q x) (q y) (q z) (g q x) (g q y) (g q z) (mf p i) (mg q j) k)

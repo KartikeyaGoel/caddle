@@ -1,0 +1,132 @@
+-- Polynomials with whole-number coefficients in n variables, and what they are worth.
+-- A number is a pair (a, b) read a - b, so adding never looks at a sign.
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌ as ◌*ₙ◌, ◌+◌ as ◌+ₙ◌
+from reals.Field.CompleteField use OrderedField, neg, whole, 𝟘, ◌*◌, ◌+◌, ◌-◌
+from reals.Field.Solve use algebra, alike, fold-rat, over, reify, ring
+use reals.Field.FieldLaws as F
+from reals.Field.Size use whole-add, whole-mul
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+pub data Poly : ℕ → Type 0 where
+  num : ℕ → ℕ → Poly zero
+  -- coefficients of the first variable, constant term first
+  nil : {n : ℕ} → Poly (suc n)
+  cons : {n : ℕ} → Poly n → Poly (suc n) → Poly (suc n)
+
+-- a point: one real for each variable
+pub data Point {ℓ} (R : Type ℓ) : ℕ → Type ℓ where
+  here : Point R zero
+  at : {n : ℕ} → R → Point R n → Point R (suc n)
+
+unfoldable pub none : (n : ℕ) → Poly n
+none zero = num 0 0
+none (suc n) = nil
+
+unfoldable pub add : {n : ℕ} → Poly n → Poly n → Poly n
+add (num a b) (num c d) = num (a +ₙ c) (b +ₙ d)
+add nil q = q
+add (cons p q) nil = cons p q
+add (cons p q) (cons r s) = cons (add p r) (add q s)
+
+unfoldable pub minus : {n : ℕ} → Poly n → Poly n
+minus (num a b) = num b a
+minus nil = nil
+minus (cons p q) = cons (minus p) (minus q)
+
+unfoldable pub scale : {n : ℕ} → ℕ → Poly n → Poly n
+scale k (num a b) = num (k *ₙ a) (k *ₙ b)
+scale k nil = nil
+scale k (cons p q) = cons (scale k p) (scale k q)
+
+unfoldable pub map : {n : ℕ} → (Poly n → Poly n) → Poly (suc n) → Poly (suc n)
+map f nil = nil
+map f (cons p q) = cons (f p) (map f q)
+
+unfoldable pub mul : {n : ℕ} → Poly n → Poly n → Poly n
+mul (num a b) (num c d) = num (a *ₙ c +ₙ b *ₙ d) (a *ₙ d +ₙ b *ₙ c)
+mul nil q = nil
+mul {n = suc n} (cons p q) s = add (map (mul p) s) (cons (none n) (mul q s))
+
+mod _ {ℓ} {R : Type ℓ} ⦃𝓕 : OrderedField R⦄ where
+  unfoldable pub value : {n : ℕ} → Poly n → Point R n → R
+  value (num a b) here = whole a - whole b
+  value nil (at x r) = 𝟘
+  value (cons p q) (at x r) = value p r + x * value q (at x r)
+
+  swap4 : (a b c d : R) → (a + b) - (c + d) ≡ (a - c) + (b - d)
+  swap4 = over (algebra R) 4 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+
+  step : (a b x c d : R) → (a + b) + x * (c + d) ≡ (a + x * c) + (b + x * d)
+  step = over (algebra R) 5 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+
+  pub value-none : {n : ℕ} (r : Point R n) → value (none n) r ≡ 𝟘
+  unfolding value none
+  value-none here = F.add-neg _
+  value-none (at x r) = refl
+
+  pub value-add : {n : ℕ} (p q : Poly n) (r : Point R n) → value (add p q) r ≡ value p r + value q r
+  unfolding value add
+  value-add (num a b) (num c d) here = rw (whole-add a c, whole-add b d) (swap4 _ _ _ _)
+  value-add nil q (at x r) = sym (F.zero-add _)
+  value-add (cons p q) nil (at x r) = sym (F.add-zero _)
+  value-add (cons p q) (cons c s) (at x r) =
+      rw (value-add p c r, value-add q s (at x r)) (step _ _ _ _ _)
+
+  neg_swap : (a b : R) → b - a ≡ neg (a - b)
+  neg_swap = over (algebra R) 2 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+
+  neg_step : (a x b : R) → neg a + x * neg b ≡ neg (a + x * b)
+  neg_step = over (algebra R) 3 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+
+  neg_zero : 𝟘 {R = R} ≡ neg 𝟘
+  neg_zero = sym (F.add-neg 𝟘) ∙ F.zero-add (neg 𝟘)
+
+  pub value-minus : {n : ℕ} (p : Poly n) (r : Point R n) → value (minus p) r ≡ neg (value p r)
+  unfolding value minus
+  value-minus (num a b) here = neg_swap _ _
+  value-minus nil (at x r) = neg_zero
+  value-minus (cons p q) (at x r) =
+      rw (value-minus p r, value-minus q (at x r)) (neg_step _ _ _)
+
+  scale_num : (k a b : R) → k * a - k * b ≡ k * (a - b)
+  scale_num = over (algebra R) 3 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+
+  scale_step : (k a x b : R) → k * a + x * (k * b) ≡ k * (a + x * b)
+  scale_step = over (algebra R) 4 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+
+  pub value-scale :
+      {n : ℕ} (k : ℕ) (p : Poly n) (r : Point R n) → value (scale k p) r ≡ whole k * value p r
+  unfolding value scale
+  value-scale k (num a b) here = rw (whole-mul k a, whole-mul k b) (scale_num _ _ _)
+  value-scale k nil (at x r) = sym (F.mul-zero _)
+  value-scale k (cons p q) (at x r) =
+      rw (value-scale k p r, value-scale k q (at x r)) (scale_step _ _ _ _)
+
+  mul_num : (a b c d : R) → (a * c + b * d) - (a * d + b * c) ≡ (a - b) * (c - d)
+  mul_num = over (algebra R) 4 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+
+  mul_step : (p x q s : R) → p * s + (𝟘 + x * (q * s)) ≡ (p + x * q) * s
+  mul_step = over (algebra R) 4 _ λ ρ. simp (reify, fold-rat ρ) (ring _ _ _ _ unfold alike in tt)
+
+  map_step : (p c x s : R) → p * c + x * (p * s) ≡ p * (c + x * s)
+  map_step = over (algebra R) 4 _ λ ρ. simp reify (ring _ _ _ _ unfold alike in tt)
+
+  value-map : {n : ℕ} (f : Poly n → Poly n) (p : R) (x : R) (r : Point R n)
+      → ((c : Poly n) → value (f c) r ≡ p * value c r)
+      → (s : Poly (suc n)) → value (map f s) (at x r) ≡ p * value s (at x r)
+  unfolding value map
+  value-map f p x r h nil = sym (F.mul-zero _)
+  value-map f p x r h (cons c s) = rw (h c, value-map f p x r h s) (map_step _ _ _ _)
+
+  pub value-mul : {n : ℕ} (p q : Poly n) (r : Point R n) → value (mul p q) r ≡ value p r * value q r
+  unfolding value mul
+  value-mul (num a b) (num c d) here =
+      rw (whole-add (a *ₙ c) (b *ₙ d), whole-add (a *ₙ d) (b *ₙ c), whole-mul a c, whole-mul b d, whole-mul a d, whole-mul b c)
+        (mul_num _ _ _ _)
+  value-mul nil q (at x r) = sym (F.zero-mul _)
+  value-mul (cons p q) s (at x r) =
+      rw (value-add (map (mul p) s) (cons (none _) (mul q s)) (at x r),
+          value-map (mul p) (value p r) x r (λ c. value-mul p c r) s,
+          value-none r,
+          value-mul q s (at x r))
+        (mul_step _ _ _ _)

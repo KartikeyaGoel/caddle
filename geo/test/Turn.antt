@@ -1,0 +1,82 @@
+-- ANY ROTATION. Turned about its axis by every angle there is, each gear stays at least 2.9 mm away
+-- from every point of the housing. (Lengths are in millionths of a millimetre.)
+from geo.Facts1 use answer1, answer2, answer3, answer4, answer5
+from geo.Facts1_Parts use body0, body1, body2
+from geo.Shape use Axis, Fact, OnTree, Site, Tree, fact, meaning, tree_at, x, y, z, nx, ny, nz
+from reals.Field.CompleteField use OrderedField, neg, whole, 𝟘, 𝟙, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from reals.Field.Solve use algebra, con, fold-rat, follows, lin, multiple, of_<, of_≡, over, refute, reify, square, var, ⊖, ◌&◌, ◌⊕◌, ◌⊗◌, ◌✕◌
+from reals.Rational.Rat use ◌//◌
+from std.Path use ◌≡◌
+
+mod _ {ℓ} (R : Type ℓ) ⦃𝓕 : OrderedField R⦄ where
+  -- ---- THE CLAIM
+  -- p turned about the line x = m, y = 0; c and s are the cosine and sine of the angle
+  abbrev turned : (m c s : R) → Site {R = R} → Site {R = R}
+  turned m c s p x = m + ((p x - m) * c - p y * s)
+  turned m c s p y = (p x - m) * s + p y * c
+  turned m c s p z = p z
+  turned m c s p nx = p nx * c - p ny * s
+  turned m c s p ny = p nx * s + p ny * c
+  turned m c s p nz = p nz
+
+  abbrev apart² : Site {R = R} → Site {R = R} → R
+  apart² p q = (p x - q x) * (p x - q x) + (p y - q y) * (p y - q y) + (p z - q z) * (p z - q z)
+
+  -- c² + s² = 1 is what makes c, s an angle, so this speaks of all of them
+  abbrev ClearAtAnyAngle : (gear : Tree) (m : R) (housing : Tree) → Type ℓ
+  ClearAtAnyAngle gear m housing =
+      (c s : R) → c * c + s * s ≡ 𝟙
+        → (p : Site) → OnTree gear p → (q : Site) → OnTree housing q
+        → ¬ (apart² (turned m c s p) q ≤ whole 8410000000000)
+
+  -- ---- the proof
+  said : {A : Type 0} → Fact {ℓ} A → A
+  said (fact a) = a
+
+  -- turning keeps the distance to the axis
+  radius1 : (a b c s : R) → c * c + s * s ≡ 𝟙 → ¬ (whole 484440100000000 - whole 0 + neg (a * a + b * b) ≤ 𝟘)
+      → let u = 𝟘 + ((a - 𝟘) * c - b * s) in let v = (a - 𝟘) * s + b * c in
+        ¬ (whole 484440100000000 - whole 0 + neg (u * u + v * v) ≤ 𝟘)
+  radius1 = over (algebra R) 4 _ λ ρ. simp (reify, fold-rat ρ) λ e f g.
+      refute (of_< f & g & multiple (var 0 ⊗ var 0 ⊕ var 1 ⊗ var 1) (of_≡ e)) unfold follows in tt
+
+  radius2 : (a b c s : R) → c * c + s * s ≡ 𝟙
+      → ¬ (whole 1024640100000000 - whole 0 + neg ((a + (whole 0 - whole 50000000)) * (a + (whole 0 - whole 50000000)) + b * b) ≤ 𝟘)
+      → let u = (a - whole 50000000) * c - b * s in let v = (a - whole 50000000) * s + b * c in
+        ¬ (whole 1024640100000000 - whole 0 + neg (u * u + v * v) ≤ 𝟘)
+  radius2 = over (algebra R) 4 _ λ ρ. simp (reify, fold-rat ρ) λ e f g.
+      refute (of_< f & g & multiple ((var 0 ⊕ ⊖ (con (50000000 // 1))) ⊗ (var 0 ⊕ ⊖ (con (50000000 // 1))) ⊕ var 1 ⊗ var 1) (of_≡ e)) unfold follows in tt
+
+  -- inside one circle, outside a bigger one: apart by the difference
+  wall1 : (a b u v h : R) → ¬ (whole 484440100000000 - whole 0 + neg (a * a + b * b) ≤ 𝟘)
+      → ¬ (u * u + v * v + (whole 0 - whole 620508100000000) ≤ 𝟘)
+      → ¬ ((a - u) * (a - u) + (b - v) * (b - v) + h * h ≤ whole 8410000000000)
+  wall1 = over (algebra R) 5 _ λ ρ. simp (reify, fold-rat ρ) λ f g k.
+      refute (of_< f & of_< g & k & square (var 4)
+        & square (con (2491 // 1) ⊗ var 0 ⊕ ⊖ (con (2201 // 1) ⊗ var 2))
+        & square (con (2491 // 1) ⊗ var 1 ⊕ ⊖ (con (2201 // 1) ⊗ var 3))) unfold follows in tt
+
+  wall2 : (a b u v h : R) → ¬ (whole 1024640100000000 - whole 0 + neg (a * a + b * b) ≤ 𝟘)
+      → ¬ ((u + (whole 0 - whole 50000000)) * (u + (whole 0 - whole 50000000)) + v * v + (whole 0 - whole 1218708100000000) ≤ 𝟘)
+      → ¬ ((whole 50000000 + a - u) * (whole 50000000 + a - u) + (b - v) * (b - v) + h * h ≤ whole 8410000000000)
+  wall2 = over (algebra R) 5 _ λ ρ. simp (reify, fold-rat ρ) λ f g k.
+      refute (of_< f & of_< g & k & square (var 4)
+        & square (con (3491 // 1) ⊗ var 0 ⊕ ⊖ (con (3201 // 1) ⊗ (var 2 ⊕ ⊖ (con (50000000 // 1)))))
+        & square (con (3491 // 1) ⊗ var 1 ⊕ ⊖ (con (3201 // 1) ⊗ var 3))) unfold follows in tt
+
+  floor : (e f h k : R) → ¬ (h + (whole 0 - whole 4990000) ≤ 𝟘) → ¬ (whole 1000 - whole 0 + neg k ≤ 𝟘)
+      → ¬ (e * e + f * f + (h - k) * (h - k) ≤ whole 8410000000000)
+  floor = over (algebra R) 4 _ λ ρ. simp (reify, fold-rat ρ) λ f g k.
+      refute (of_< f & of_< g & k & square (var 0) & square (var 1) & (of_< f & of_< g) ✕ (of_< f & of_< g)) unfold follows in tt
+
+  pub pinion : ClearAtAnyAngle body0 𝟘 body2
+  unfolding meaning tree_at
+  pinion c s e p i q j k = answer3 R q j
+      (λ low. floor _ _ (p z) (q z) (said (answer4 R p i).0) (said low) k,
+       λ out. wall1 _ _ (q x) (q y) (p z - q z) (radius1 (p x) (p y) c s e (said (answer1 R p i))) (said out.0) k)
+
+  pub wheel : ClearAtAnyAngle body1 (whole 50000000) body2
+  unfolding meaning tree_at
+  wheel c s e p i q j k = answer3 R q j
+      (λ low. floor _ _ (p z) (q z) (said (answer5 R p i).0) (said low) k,
+       λ out. wall2 _ _ (q x) (q y) (p z - q z) (radius2 (p x) (p y) c s e (said (answer2 R p i))) (said out.1) k)

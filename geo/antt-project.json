@@ -1,0 +1,1 @@
+{"name": "geo", "mounts": {"std": "../tools_ext/antt/lib", "native": "../tools_ext/antt/lib/native", "reals": "../tools_ext/antt/lib/reals"}, "native-extensions": ["nat"]}

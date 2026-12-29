@@ -1,0 +1,9 @@
+# Each shaft is inside a cylinder that every bore it passes through stays outside of.
+require every p on 3: x(p)^2 + y(p)^2 < (5.005 mm)^2
+require every p on 1: x(p)^2 + y(p)^2 > (5.01 mm)^2
+require every p on 5: x(p)^2 + y(p)^2 > (5.01 mm)^2
+require every p on 6: x(p)^2 + y(p)^2 > (5.01 mm)^2
+require every p on 4: (x(p) - 50 mm)^2 + y(p)^2 < (6.005 mm)^2
+require every p on 2: (x(p) - 50 mm)^2 + y(p)^2 > (6.01 mm)^2
+require every p on 5: (x(p) - 50 mm)^2 + y(p)^2 > (6.01 mm)^2
+require every p on 6: (x(p) - 50 mm)^2 + y(p)^2 > (6.01 mm)^2
