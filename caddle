@@ -6,6 +6,9 @@
 Exit status: 0 every claim proven and accepted, 2 the opposite of a claim proven and accepted, 3 not settled."""
 import hashlib, json, os, subprocess, sys
 ROOT = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, f"{ROOT}/tools")
+ENV = f"{ROOT}/tools_ext/env/bin"        # what install.sh put there
+if os.path.exists(f"{ENV}/python3") and os.path.realpath(sys.executable) != os.path.realpath(f"{ENV}/python3"):
+    os.environ["PATH"] = f"{ENV}:{os.environ['PATH']}"; os.execv(f"{ENV}/python3", [f"{ENV}/python3", os.path.abspath(__file__), *sys.argv[1:]])
 
 
 def main():
@@ -14,7 +17,7 @@ def main():
     out = f"{ROOT}/work/user/{hashlib.sha256(open(part, 'rb').read()).hexdigest()[:16]}"        # read once for each content of a file
     if not os.path.exists(out + ".json"):
         try: import strangers, step
-        except ModuleNotFoundError as e: sys.exit(f"{e}. Run  conda activate caddle  first (README.md, Install)")
+        except ModuleNotFoundError as e: sys.exit(f"{e}. Run  sh install.sh  first")
         r = strangers.read(part, out + ".txt")
         try: r["names"] = step.names(part)
         except ValueError: r["names"] = []

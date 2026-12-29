@@ -37,9 +37,10 @@ sides, and write the cosine or sine as a number.
     # at most 12.05 mm high, wherever it lies. For an outside diameter about z, compare (x(p) - x(q))^2 + (y(p) - y(q))^2 in the same way
     require every p q: z(p) - z(q) < 12.05 mm
 
-    # volume (divergence theorem). A point inside the part instead of the origin makes it faster: dot(p - (20 mm, 15 mm, 10 mm), area(p)) / 3
-    require total V = dot(p, area(p)) / 3 over p: 22428 mm^3 < V < 22431 mm^3
-    # only as sharp as the file: on a thin part whose faces miss each other at the edges, leave 1 in 1000 on either side
+    # volume (divergence theorem), measured from a point inside the part, here (20, 15, 10)
+    require total V = dot(p - (20 mm, 15 mm, 10 mm), area(p)) / 3 over p: 22428 mm^3 < V < 22431 mm^3
+    # Always take a point inside. In many files the faces miss each other slightly at the edges, and then the total depends on that point: from far
+    # away it can be off by 1 in 100. From inside, leave 1 in 1000 on either side for a thin part with such gaps (the tool notes them)
 
     # a hole along z at (20, 7) is between 9.99 and 10.02 mm wide
     require every p:

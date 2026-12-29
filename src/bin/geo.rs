@@ -1859,7 +1859,7 @@ fn main() {
     let (mut f, mut roots, mut pieces, mut short) = (Frames { n: vec![] }, vec![], vec![], 0);
     for on in &r.on {
         let part = match on {
-            On::Body(b) | On::Area(b) => { let p = read_part(&text, *b); if let Some(g) = gap(&text, *b) && g > 0.001 { println!("note: in the file itself, faces of body {b} miss each other by up to {g:.3} mm; nothing finer than that is certain there"); } assert!(!p.is_empty(), "there is no body {b}"); if let On::Area(_) = on { areas(&p) } else { short += p.iter().filter(|p| stretch(&p.q[3..], &p.s) > NEAR).count(); p } }
+            On::Body(b) | On::Area(b) => { let p = read_part(&text, *b); if let Some(g) = gap(&text, *b) && g > 0.001 { println!("note: in the file itself, faces of body {b} miss each other by up to {g:.3} mm; nothing finer than that is certain there{}", if let On::Area(_) = on { ". A total then depends on the point it is measured from: for a volume take one inside the part, dot(p - (x, y, z), area(p)) / 3" } else { "" }); } assert!(!p.is_empty(), "there is no body {b}"); if let On::Area(_) = on { areas(&p) } else { short += p.iter().filter(|p| stretch(&p.q[3..], &p.s) > NEAR).count(); p } }
             On::Range(lo, hi) => { let z = P::num(0.0); vec![Piece { q: [P(vec![vec![*lo as f64], vec![(hi - lo) as f64]]), z.clone(), z.clone(), z.clone(), z.clone(), z], w: P::num(1.0), s: P::num(1.0) }] }
         };
         let n = f.n.len();

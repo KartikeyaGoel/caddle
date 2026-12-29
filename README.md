@@ -39,28 +39,20 @@ time, after a fault in a script ([what happened](geo/UNSEEN2_RESULT.md)). These 
   (60 s to find, 120 s to check), one stayed unproven, one is the crash.
   With 5 minutes for a check instead of 2, it is 25 of 29.
 - **False claims:** 56 tried, none accepted. 55 were disproven; for one the check ran out of time.
-- **Volume** is only as sharp as the file. On one thin plate whose faces do not quite meet, ours was 5 in 10,000 off a mesh of the same faces.
+- **Shapes:** checked by a second method, every volume measured is within 1 in 10,000 of the file's own surfaces. One failed that bar at first; the fault was in the second method,
+  which was then corrected ([how](geo/UNSEEN2_RESULT.md)).
 - **Speed:** half of the proofs were found within 0.5 s and checked within 2.2 s. The slowest took 11 s to find and 78 s to check.
 
 Every miss, and what was cleared by hand afterwards: [the full result](geo/UNSEEN2_RESULT.md).
 
 ## Install
 
-macOS or Linux (only macOS is tested so far). Installing takes about 10 minutes and 4 GB of memory, plus the conda download. You need git, `jq`, [Rust](https://rustup.rs) and conda ([miniforge](https://github.com/conda-forge/miniforge)).
-
 ```bash
-conda create -y -n caddle -c conda-forge python=3.13 pythonocc-core=7.9.3 numpy
+git clone https://github.com/KartikeyaGoel/caddle && cd caddle && sh install.sh
 ```
 
-```bash
-conda activate caddle
-```
-
-```bash
-sh install.sh
-```
-
-`install.sh` fetches AnTT at a fixed commit, builds it and the proof finder, and checks one small proof.
+That fetches everything it needs into this folder and proves one small claim. It takes about 15 minutes and 4 GB of disk. It changes nothing outside the folder; to uninstall,
+delete it. macOS and Linux (only an Apple silicon Mac is tested so far). You need git and a C compiler: `xcode-select --install` on a Mac.
 
 ## Use
 
@@ -70,8 +62,9 @@ sh install.sh
 
 lists the bodies with their numbers, names and sizes. Then write a requirement ([the language](geo/LANGUAGE.md)):
 
-    # walls of examples/block.step: the part is 40 x 30 x 20 mm with a 10 mm hole. Its volume, to 2 mm^3:
-    require total V = dot(p, area(p)) / 3 over p: 22428 mm^3 < V < 22431 mm^3
+    # walls of examples/block.step: the part is 40 x 30 x 20 mm with a 10 mm hole. Its volume, to 2 mm^3,
+    # measured from a point inside it:
+    require total V = dot(p - (20 mm, 15 mm, 10 mm), area(p)) / 3 over p: 22428 mm^3 < V < 22431 mm^3
 
 ```bash
 ./caddle examples/block.step geo/req/volume.req
@@ -90,6 +83,15 @@ bound ([examples and results](geo/TEST.md)).
 3. `geo/src/*.antt` holds the theorem, proven once: if that record of cuts checks out, the formula holds for every point. AnTT runs the check.
 
 The method, searched subdivision checked by a proof assistant, is not new: see [prior art](geo/PRIOR_ART.md).
+
+## Use it with an AI
+
+Any AI that writes CAD code and can run commands can use this: have it export STEP, write the requirements after [the language](geo/LANGUAGE.md) for you to approve, and run `./caddle`.
+When a claim is false it gets the spot, and can change the part and try again.
+
+## Talk to me
+
+Using Caddle at work, or have a part it can't prove? I'd like to hear about it: [LinkedIn](https://www.linkedin.com/in/kartgoel), [X](https://x.com/kartgoel0225), or open an issue with the STEP file.
 
 ## Licence
 

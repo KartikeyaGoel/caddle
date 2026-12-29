@@ -1,2 +1,2 @@
 # The volume is a box of 40 x 30 x 20 less a 10 mm hole: 24000 - 25 pi 20 = 22429.2 mm^3.
-require total V = dot(p, area(p)) / 3 over p: 22428 mm^3 < V < 22431 mm^3
+require total V = dot(p - (20 mm, 15 mm, 10 mm), area(p)) / 3 over p: 22428 mm^3 < V < 22431 mm^3

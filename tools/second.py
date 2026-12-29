@@ -3,13 +3,15 @@
 Volume and area by Gauss points on the pieces, against OpenCASCADE's own integrals; places by their distance from the STEP
 surface; directions by stepping 0.002 mm out of and into the material, and 0.0002 mm where that says wrong (an edge or a thin
 place can be nearer than the step); those still flagged are compared with the outward direction of the file's own face there. OpenCASCADE's volume integral is itself off on some bodies: where the two differ by more than
-1e-5, a fine mesh of the STEP surface is measured too, and only what lies outside both counts. A mesh that is not closed (its areas do not add up to zero) is not used; where a closed one and the integral differ by more than 1e-3, the mesh counts. Both sides rest on OpenCASCADE to parse the file."""
+1e-5, the volume within the file's own faces is integrated point by point, and that counts. Both sides rest on OpenCASCADE to parse the file."""
 import glob, json, math, os, re, subprocess, sys, tempfile, time
 from multiprocessing import Pool
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); UNIT = 1e6; POINTS = 60
 X, W = np.polynomial.legendre.leggauss(8); X, W = (X + 1) / 2, W / 2
+# six points of a triangle, exact to degree 4
+RULE = [(w, np.roll([1 - 2 * a, a, a], k)) for w, a in ((.223381589678011, .445948490915965), (.109951743655322, .091576213509771)) for k in range(3)]
 
 
 def pieces(path):
@@ -94,18 +96,23 @@ def body(job):
                 found.append((q.Gap(), [c / k for c in (m.X(), m.Y(), m.Z())] if abs(k) > 1e-12 else None))
             return found
         inside = lambda x: min((g for g, _ in on_faces(x, 1e9)), default=1e9)     # OpenCASCADE's distance forgets that angles come round again
-        def meshed(d):
-            BRepMesh_IncrementalMesh(s, d, False, .05, True); total = size = 0.0; whole = np.zeros(3)
+        def on_the_faces(d):
+            """The volume within the file's own faces, about the same point as ours. A mesh says only which part of a face is used; places and
+            directions are asked of the face itself. The mesh's own corners would not do: along an edge they lie on the edge's curve, which
+            misses the face by the file's gap, and on a large flat triangle that moves the whole face."""
+            breptools.Clean(s); BRepMesh_IncrementalMesh(s, d, False, .05, True); total = 0.0; P, U, V = gp_Pnt(), gp_Vec(), gp_Vec()
             for f in step.faces(s):
-                L = TopLoc_Location(); t = BRep_Tool.Triangulation(f, L); T = L.Transformation()
-                q = np.array([t.Node(i).Transformed(T).Coord() for i in range(1, t.NbNodes() + 1)]) - mid; g = np.array([t.Triangle(i).Get() for i in range(1, t.NbTriangles() + 1)]) - 1
-                sign = -1 if f.Orientation() else 1; total += sign * np.einsum("ij,ij->", q[g[:, 0]], np.cross(q[g[:, 1]], q[g[:, 2]])) / 6
-                flat = np.cross(q[g[:, 1]] - q[g[:, 0]], q[g[:, 2]] - q[g[:, 0]]) / 2; whole += sign * flat.sum(0); size += np.linalg.norm(flat, axis=1).sum()
-            return total, float(np.linalg.norm(whole)) / size       # the second is 0 for a closed surface
+                t = BRep_Tool.Triangulation(f, TopLoc_Location()); a = BRepAdaptor_Surface(f); part = 0.0
+                q = np.array([t.UVNode(i).Coord() for i in range(1, t.NbNodes() + 1)])
+                for i in range(1, t.NbTriangles() + 1):
+                    A, B, C = q[np.array(t.Triangle(i).Get()) - 1]; size = abs((B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0])) / 2
+                    for w3, l in RULE:
+                        a.D1(*map(float, l @ (A, B, C)), P, U, V); part += w3 * size * float(np.dot(np.array(P.Coord()) - mid, U.Crossed(V).Coord()))
+                total += part * (-1 if f.Orientation() == TopAbs_REVERSED else 1) / 3
+            return total
         mine, true = vol / UNIT**2, H.Mass()
-        if abs(mine / true - 1) > 1e-5:        # is it ours or the integral that is off? A fine mesh of the same faces is asked too. Between the two is as good as they are
-            m, hole = meshed(max(2e-6 * float(np.ptp([at(p, .5, .5)[0] for p in spans], 0).max()), 2e-5)); r.update(integral=true, mesh=m, mesh_open=hole)
-            if hole < 1e-4: true = min(max(mine, min(true, m)), max(true, m)) if abs(m / true - 1) < 1e-3 else m      # that far apart the solid is not a valid one and the integral is lost
+        if abs(mine / true - 1) > 1e-5:        # is it ours or the integral that is off? The file's own faces decide
+            d = max(2e-6 * float(np.ptp([at(p, .5, .5)[0] for p in spans], 0).max()), 2e-5); r.update(integral=true, coarse=on_the_faces(8 * d)); true = on_the_faces(d)
         for k in rng.integers(0, len(ps), POINTS):
             x, a = at(ps[k], *rng.random(2)); a /= max(np.linalg.norm(a), 1e-300)
             d = BRepExtrema_DistShapeShape(BRepBuilderAPI_MakeVertex(gp_Pnt(*map(float, x))).Vertex(), skin).Value(); far = max(far, d if d < 1e-4 else min(d, inside(x))); o, i_ = where(x + 2e-3 * a), where(x - 2e-3 * a)

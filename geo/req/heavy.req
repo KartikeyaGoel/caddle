@@ -1,2 +1,2 @@
 # Not true: the part has more volume than this.
-require total V = dot(p, area(p)) / 3 over p: V < 22000 mm^3
+require total V = dot(p - (20 mm, 15 mm, 10 mm), area(p)) / 3 over p: V < 22000 mm^3
