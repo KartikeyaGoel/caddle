@@ -1,6 +1,6 @@
 # Caddle
 
-You write a requirement about a solid part. caddle reads the part's STEP file, looks for a proof that the requirement holds at **every** point
+You write a requirement about a solid part. Caddle reads the part's STEP file, looks for a proof that the requirement holds at **every** point
 of its surfaces, and has a proof assistant ([AnTT](https://github.com/anthropics/rattle), the one beneath Rattle) check that proof. If the requirement
 is false, it proves that instead and shows where.
 
@@ -13,11 +13,11 @@ angle in the range and every pair of points.
 
 ## What is proven, and what is only trusted
 
-- **Proven:** the requirement, for every point of the surfaces as caddle read them. The search that finds the proof is not trusted; AnTT checks the result.
+- **Proven:** the requirement, for every point of the surfaces as Caddle read them. The search that finds the proof is not trusted; AnTT checks the result.
 - **Trusted, tested, not proven:** the step from the STEP file to those surfaces (`tools/step.py`, `read_part` in `src/bin/geo.rs`, and OpenCASCADE, which
   parses the file), the step from your text to the formula, and AnTT itself, which is a research preview.
 - **To a tolerance:** outlines of faces are followed to within 0.0005 mm (closer on parts under 100 mm); surfaces of high degree are replaced by cubic
-  ones within 0.0001 mm and 0.0001 radians. If the faces in your file miss each other by more than 0.001 mm, caddle says so.
+  ones within 0.0001 mm and 0.0001 radians. If the faces in your file miss each other by more than 0.001 mm, Caddle says so.
 - **Not covered:** strength, heat, wear, material. Notes and tolerances written in the file are not read: write them as requirements.
 - **It can fail to decide.** `UNPROVEN` means the built-in search found no proof. It never means true. You, or an AI, can write the proof in AnTT
   instead: the checker does not care where a proof comes from, and refuses a wrong one ([examples](geo/TEST.md)).
