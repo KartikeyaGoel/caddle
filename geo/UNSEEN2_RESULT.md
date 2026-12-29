@@ -48,3 +48,5 @@ Median 0.5 s to find and 1.4 s to check. 127 of them took under 10 s in all; the
 ## The files
 
 48 hold real solids that a strict check accepts, except two invalid ones (remix-socket-slider and simulator-hull body 8). In 20 of 49 the faces miss each other by more than 0.001 mm. That is normal for exported STEP.
+
+The tool was called certcad when it was locked: in geo/frozen2.sha that is the file caddle, and its text differs from the locked one in the name alone. Some files listed there were development tools and are not published.

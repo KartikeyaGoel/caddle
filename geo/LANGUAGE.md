@@ -6,7 +6,7 @@ each starting with `require`. `#` starts a comment.
     # The two bodies stay at least 0.05 mm apart.
     require every p on 1: every q on 2: dot(q - p, q - p) > (0.05 mm)^2
 
-`certcad PART.step` lists the bodies with their numbers, names and sizes. Coordinates are those of the file, in mm.
+`caddle PART.step` lists the bodies with their numbers, names and sizes. Coordinates are those of the file, in mm.
 
 ## Words
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prove or disprove a requirement about the solids in a STEP file.
-  certcad PART.step                    what is in the file: body numbers, names, sizes, volumes
-  certcad PART.step CLAIM.req [SECS]   find a proof of each claim, or of its opposite, and have the logic check it
+  caddle PART.step                    what is in the file: body numbers, names, sizes, volumes
+  caddle PART.step CLAIM.req [SECS]   find a proof of each claim, or of its opposite, and have the logic check it
   KEEP=proof.antt keeps the proof.
 Exit status: 0 every claim proven and accepted, 2 the opposite of a claim proven and accepted, 3 not settled."""
 import hashlib, json, os, subprocess, sys
@@ -14,7 +14,7 @@ def main():
     out = f"{ROOT}/work/user/{hashlib.sha256(open(part, 'rb').read()).hexdigest()[:16]}"        # read once for each content of a file
     if not os.path.exists(out + ".json"):
         try: import strangers, step
-        except ModuleNotFoundError as e: sys.exit(f"{e}. Run  conda activate certcad  first (README.md, Install)")
+        except ModuleNotFoundError as e: sys.exit(f"{e}. Run  conda activate caddle  first (README.md, Install)")
         r = strangers.read(part, out + ".txt")
         try: r["names"] = step.names(part)
         except ValueError: r["names"] = []
