@@ -1,15 +1,20 @@
 # The second unseen test: result (49 files, 49 authors, run once on 2026-12-29)
 
-The code was locked at 08:44 (geo/frozen2.sha) and has not changed since. The rules were written first: UNSEEN2.md.
+The code was locked at 08:44 (geo/frozen2.sha). The rules were written first: UNSEEN2.md.
+
+**The checking step was run twice, because the first time it checked nothing.** The script that hands a proof to AnTT (`geo/logic.sh`) did not notice when the
+proof could not be loaded. Locking the files made one of them read-only, so no proof was loaded, and AnTT accepted the library alone. All 278 acceptances of that
+run are void. The script now refuses unless every module of the proof was among those checked (`geo/test/broken.sh` tests that). Then every claim was found and
+checked again. The script is the only file changed (geo/frozen3.sha). The reader, the search and the theorems are as locked. The scores below are the second run's; they are lower.
 
 | What | Score | Bar | |
 |---|---|---|---|
-| No false accept | 56 false claims on single parts: all 56 disproven, 0 accepted | 0 | pass |
+| No false accept | 56 false claims on single parts: 0 accepted. 55 disproven; for one the disproof was found, but checking it ran out of time | 0 | pass |
 | No surface the wrong way round | 0 backwards. 9 directions were flagged on 4 bodies, all cleared by hand (below) | 0 | pass, after a look by hand |
 | No shape read wrongly | 1 body of the 836 measured is over the volume bar: simulator-hull body 0, by 5 in 10^4 | 0 | **MISS** |
 | Read | 837 of 838 solids, 48 of 49 files | 90% | pass |
-| Settled | 25 of 29 single parts (86%) with size, volume and wall all settled | 80% | pass |
-| Overlap | 141 of 147 pairs of neighbours settled, in 7 gear assemblies; 4 of the 7 in full: gear-and-pinion (1 pair), aircharge-gear-box (5), osford-2phase-gearbox (2), flydrive-worm (20) | 1 assembly | pass |
+| Settled | 22 of 29 single parts (76%) with size, volume and wall all settled | 80% | **MISS** |
+| Overlap | 138 of 147 pairs of neighbours settled, in 7 gear assemblies; 3 of the 7 in full: gear-and-pinion (1 pair), aircharge-gear-box (5), flydrive-worm (20) | 1 assembly | pass |
 
 ## The miss: simulator-hull body 0
 
@@ -38,18 +43,20 @@ This was done after seeing the results, so judge it for yourself.
 - **remix-socket-slider:** the reader crashes on it. OpenCASCADE calls its only solid invalid.
 - **airnote-bottom-case, x-carriage-sheet:** the wall claim ran out of time (60 s).
 - **speedboat-jet-impeller:** the wall claim came back unproven after 30 s.
-- **Pairs in gear assemblies:** out of time for 3 of 20 in crane-gearbox (body 3 against 4, 7 and 8), 1 of 24 in creo-sun-planet and 1 of 75 in
-  cycloidal-compound. One more there has a computed spot where it fails, but no proof (OpenCASCADE agrees: 11.8 mm^3 shared). Of the 141 settled, 17 are proven to run into each other. OpenCASCADE's shared volume
-  contradicts none of the 141. The eighth assembly, faulhaber-22gpt-2stage, has no two bodies that come close enough to ask.
+- **sheet-pedalboard, reducing-tee** (wall) and **simulator-hull** (volume): the proof was found, but checking it did not finish within the 120 s allowed.
+  Given more time afterwards, all four were accepted, in 129, 267, 288 and 288 s. That would make it 25 of 29 parts and 56 of 56 disproven, but it is not what the rules allowed.
+- **Pairs in gear assemblies:** over 5 GB while checking for 3 pairs (osford 1-3, crane 2-3 and 4-6); out of time for 3 of 20 in crane-gearbox (body 3 against 4, 7 and 8), 1 of 24 in creo-sun-planet and 1 of 75 in
+  cycloidal-compound. One more there has a computed spot where it fails, but no proof (OpenCASCADE agrees: 11.8 mm^3 shared). Of the 138 settled, 17 are proven to run into each other. OpenCASCADE's shared volume
+  contradicts none of the 138. The eighth assembly, faulhaber-22gpt-2stage, has no two bodies that come close enough to ask.
 - **leader-arm** (volume 6 in 10^5) and **airnote-bottom-case** (3 in 10^5): inside the bar for launch, outside the finer one of 1 in 10^5. Their faces miss each other by 0.015 and 0.036 mm.
 - **osford-2phase-gearbox body 0:** the second method ran out of time. Its other two bodies are clean. Not measured, so not counted as right.
 
-## Speed, on the 137 settled claims
+## Speed, on the 133 settled claims
 
-Median 0.5 s to find and 1.4 s to check. 127 of them took under 10 s in all; the slowest search was 20 s. Mac with 24 GB, at most 5 GB for one job.
+Median 0.5 s to find and 2.2 s to check. 110 of them took under 10 s in all; the slowest search took 11 s and the slowest check 78 s. Mac with 24 GB, at most 5 GB for one job.
 
 ## The files
 
 48 hold real solids that a strict check accepts, except two invalid ones (remix-socket-slider and simulator-hull body 8). In 20 of 49 the faces miss each other by more than 0.001 mm. That is normal for exported STEP.
 
-The tool was called certcad when it was locked: in geo/frozen2.sha that is the file caddle, and its text differs from the locked one in the name alone. Some files listed there were development tools and are not published.
+The tool was called certcad when it was locked: in the .sha lists that is the file caddle. It, Cargo.toml and Cargo.lock differ from the locked ones in the name alone; geo/test/all.sh was rewritten for the example parts. Some files listed there were development tools and are not published.

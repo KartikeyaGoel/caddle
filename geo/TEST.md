@@ -49,5 +49,17 @@ What this does not show:
 - Nothing can find a proof of every true claim. For claims in polynomials over the geometry there is always a method,
   but it can take impractically long; for claims about arbitrary functions, as in 1 and 3, there is none in general.
 
-Run: `python3 tools/capped.py 8 200 sh geo/test/try.sh NAME PROOF FACTS...`; for 4, `tools/hook.py FACTS OUT` writes the certificate
+## Write your own
+
+1. State what you need from the part as requirements, one `require` each, and keep the proof: `KEEP=facts.antt ./caddle PART.step facts.req`.
+2. Write `Mine.antt`. Start from `geo/test/Way.antt`, and put what you claim under `THE CLAIM`. The facts are the module `geo.Facts1`: `answer1`, `answer2`, ...
+   are your requirements in order, and `geo.Facts1_Parts` holds the bodies. A range of numbers (`every t from`) is a body too and takes a number, so the
+   part can be `body1`. Lengths are whole numbers of 0.000001 mm.
+   Make the facts file yourself, from your own STEP file: it holds the part, and AnTT cannot know whether that is your part.
+3. Check it: `SHOW=20 sh geo/test/try.sh mine Mine.antt facts.antt`. A refusal is followed by AnTT's first 20 lines. `MEM=6GiB` is the memory limit, `J=2` the modules at a time.
+
+An AI given only this repository did this for a nut it had never seen, a way through for an 8 mm ball, and was accepted at the second attempt.
+The language is AnTT's: its guide is in `tools_ext/src/antt/docs` and its libraries in `tools_ext/src/antt/lib` after installing.
+
+Those above: `python3 tools/capped.py 8 200 sh geo/test/try.sh NAME PROOF FACTS...`; for 4, `tools/hook.py FACTS OUT` writes the certificate
 and `USES=geo/test/One.antt` adds the general proof.

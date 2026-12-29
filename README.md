@@ -4,12 +4,16 @@ You write a requirement about a solid part. Caddle reads the part's STEP file, l
 of its surfaces, and has a proof assistant ([AnTT](https://github.com/anthropics/rattle), the one beneath Rattle) check that proof. If the requirement
 is false, it proves that instead and shows where.
 
-    $ ./caddle examples/planetary.step examples/ring-turns.req 60
-    claim 1: PROVEN, ...
-      logic: ACCEPTED, ...
+    $ ./caddle examples/planetary.step examples/sun-turns.req
+    claim 1: PROVEN, 9791 steps, 0.133 s
+      logic: ACCEPTED, 295 modules from scratch in 3.18 s
 
-That example: while the ring gear and a planet turn through one tooth, no point of one comes within 0.02 mm of the other. Not sampled: proven for every
-angle in the range and every pair of points.
+That example: in a planetary gearbox, the sun and a planet turn through one whole tooth and never touch. Not sampled: proven for every
+angle in the range and every point of both gears. With the planet turning the wrong way against the ring, it proves that they collide, and shows where:
+
+    $ ./caddle examples/planetary.step geo/req/planetary/wrongway.req
+    claim 1: FAIL, the opposite is proven, 8.667 s; 160500 steps, not true at ...
+      logic: ACCEPTED, 281 modules from scratch in 2.07 s
 
 ## What is proven, and what is only trusted
 
@@ -23,16 +27,20 @@ angle in the range and every pair of points.
   instead: the checker does not care where a proof comes from, and refuses a wrong one ([examples](geo/TEST.md)).
 - **Read what was proven.** AnTT refuses a wrong proof, and one that assumes something unproven. It cannot know what you meant. In a hand-written or AI-written
   file, read the statement under `THE CLAIM`: a correct proof of an easier statement is accepted.
+  And make the facts it rests on yourself, from your own STEP file ([how](geo/TEST.md)): they hold the part.
 
 ## How it did on files it had never seen
 
-The code was locked, then run once on 49 files by 49 authors. The bars were written down before the run.
+The code was locked, then run on 49 files by 49 authors, with the bars written down before. The step where AnTT checks the proofs had to be run a second
+time, after a fault in a script ([what happened](geo/UNSEEN2_RESULT.md)). These are the second run's numbers.
 
 - **Read:** 837 of 838 solids. The reader crashed on one, which OpenCASCADE calls invalid.
-- **Settled:** 25 of 29 single parts, with size, volume and wall thickness all proven or disproven. The other four: two ran out of time, one stayed unproven, one is the crash.
-- **False claims:** 56 tried, 56 disproven, none accepted.
+- **Settled:** 22 of 29 single parts, with size, volume and wall thickness all proven or disproven. The bar was 80%, this is 76%. Of the other seven, five ran out of time
+  (60 s to find, 120 s to check), one stayed unproven, one is the crash.
+  With 5 minutes for a check instead of 2, it is 25 of 29.
+- **False claims:** 56 tried, none accepted. 55 were disproven; for one the check ran out of time.
 - **Volume** is only as sharp as the file. On one thin plate whose faces do not quite meet, ours was 5 in 10,000 off a mesh of the same faces.
-- **Speed:** half of the proofs were found within 0.5 s and checked within 1.4 s. The slowest search that succeeded took 20 s (limit 60 s).
+- **Speed:** half of the proofs were found within 0.5 s and checked within 2.2 s. The slowest took 11 s to find and 78 s to check.
 
 Every miss, and what was cleared by hand afterwards: [the full result](geo/UNSEEN2_RESULT.md).
 

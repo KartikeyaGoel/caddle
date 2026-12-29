@@ -1,0 +1,15 @@
+# Two gears (bodies 1 and 2, 20 and 30 teeth) never touch while they turn through one whole tooth: a moving zigzag line stays between them.
+# Turning is written with t = tan(f / 2), so that sines and cosines become fractions. Made by tools/rack.py.
+# If this is false, it only means that this line does not separate them. Whether they touch is asked in geo/req/gearbox/mesh.req
+require every t from -0.02671 to 0.02671: let q = t^2: (every p on 1:
+  let r = (1 + q * (3 + q * (3 + q * (1)))): let c = (1 + q * (-15 + q * (15 + q * (-1)))): let s = t * (6 + q * (-20 + q * (6))):
+  let a = x(p) - 20 mm: let b = y(p) - 0 mm:
+  let u = a * c - b * s + q^1 * (-360 mm + q * (240 mm + q * (-40 mm))):
+  let v = b * c + a * s + t * q^1 * (-720 mm + q * (-120 mm + q * (0 mm + q * (40 mm)))):
+  u < -2.25 mm * r or u < 2.25 mm * r and ((v < -10.995570614 mm * r - 0.36397 * u and v > -14.137170614 mm * r + 0.36397 * u) or (v < -4.712385307 mm * r - 0.36397 * u and v > -7.853985307 mm * r + 0.36397 * u) or (v < 1.5708 mm * r - 0.36397 * u and v > -1.5708 mm * r + 0.36397 * u) or (v < 7.853985307 mm * r - 0.36397 * u and v > 4.712385307 mm * r + 0.36397 * u) or (v < 14.137170614 mm * r - 0.36397 * u and v > 10.995570614 mm * r + 0.36397 * u)))
+and (every p on 2:
+  let r = (1 + q * (2 + q * (1))): let c = (1 + q * (-6 + q * (1))): let s = t * (4 + q * (-4)):
+  let a = x(p) - 20 mm: let b = y(p) - 0 mm:
+  let u = a * c + b * s + q^1 * (240 mm + q * (0 mm)):
+  let v = b * c - a * s + t * q^1 * (-320 mm + q * (-40 mm + q * (40 mm))):
+  u > -2.25 mm * r and (u > 2.25 mm * r or (v > -10.995570614 mm * r - 0.36397 * u or v < -14.137170614 mm * r + 0.36397 * u) and (v > -4.712385307 mm * r - 0.36397 * u or v < -7.853985307 mm * r + 0.36397 * u) and (v > 1.5708 mm * r - 0.36397 * u or v < -1.5708 mm * r + 0.36397 * u) and (v > 7.853985307 mm * r - 0.36397 * u or v < 4.712385307 mm * r + 0.36397 * u) and (v > 14.137170614 mm * r - 0.36397 * u or v < 10.995570614 mm * r + 0.36397 * u)))

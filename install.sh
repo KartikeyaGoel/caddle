@@ -1,7 +1,7 @@
 #!/bin/sh
 # fetches AnTT at a fixed commit, builds it and the proof finder, and checks one small proof
 set -e
-cd "$(dirname "$0")"
+cd "$(dirname "$0")"; mkdir -p work/five
 COMMIT=3237c1496bb7566637d2bacf51c67d8c984d4e56
 for x in git jq cargo python3; do command -v $x > /dev/null || { echo "missing: $x (see README.md)"; exit 1; }; done
 python3 -c "import OCC, numpy" 2> /dev/null || { echo "python3 has no pythonocc-core: run  conda activate caddle  first (see README.md)"; exit 1; }

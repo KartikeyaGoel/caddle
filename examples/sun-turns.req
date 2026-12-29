@@ -1,0 +1,15 @@
+# The sun (body 1) and a planet (body 4) never touch while they turn through one whole tooth, seen from the carrier: a moving zigzag line stays between them.
+# Turning is written with t = tan(f / 2), so that sines and cosines become fractions. Made by tools/rack.py.
+# If this is false, it only means that this line does not separate them. Whether they touch is asked in geo/req/planetary/sun1.req
+require every t from -0.08924 to 0.08924: let q = t^2: (every p on 1:
+  let r = (1 + q * (1)): let c = (1 + q * (-1)): let s = t * (2):
+  let a = x(p) - 13.5 mm: let b = y(p) - 0 mm:
+  let u = a * c - b * s + q^1 * (-27 mm):
+  let v = b * c + a * s + t * q^1 * (-18 mm + q * (9 mm)):
+  u < -1.7 mm * r or u < 1.7 mm * r and ((v < -8.246677961 mm * r - 0.36397 * u and v > -10.602877961 mm * r + 0.36397 * u) or (v < -3.53428898 mm * r - 0.36397 * u and v > -5.89048898 mm * r + 0.36397 * u) or (v < 1.1781 mm * r - 0.36397 * u and v > -1.1781 mm * r + 0.36397 * u) or (v < 5.89048898 mm * r - 0.36397 * u and v > 3.53428898 mm * r + 0.36397 * u) or (v < 10.602877961 mm * r - 0.36397 * u and v > 8.246677961 mm * r + 0.36397 * u)))
+and (every p on 4:
+  let r = (1 + q * (1)): let c = (1 + q * (-1)): let s = t * (2):
+  let a = x(p) - 13.5 mm: let b = y(p) - 0 mm:
+  let u = a * c + b * s + q^1 * (27 mm):
+  let v = b * c - a * s + t * q^1 * (-18 mm + q * (9 mm)):
+  u > -1.7 mm * r and (u > 1.7 mm * r or (v > -8.246677961 mm * r - 0.36397 * u or v < -10.602877961 mm * r + 0.36397 * u) and (v > -3.53428898 mm * r - 0.36397 * u or v < -5.89048898 mm * r + 0.36397 * u) and (v > 1.1781 mm * r - 0.36397 * u or v < -1.1781 mm * r + 0.36397 * u) and (v > 5.89048898 mm * r - 0.36397 * u or v < 3.53428898 mm * r + 0.36397 * u) and (v > 10.602877961 mm * r - 0.36397 * u or v < 8.246677961 mm * r + 0.36397 * u)))

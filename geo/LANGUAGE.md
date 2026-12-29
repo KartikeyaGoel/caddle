@@ -34,6 +34,9 @@ sides, and write the cosine or sine as a number.
     # fits in a box
     require every p: -0.001 mm < x(p) < 40.001 mm and -0.001 mm < y(p) < 30.001 mm
 
+    # at most 12.05 mm high, wherever it lies. For an outside diameter about z, compare (x(p) - x(q))^2 + (y(p) - y(q))^2 in the same way
+    require every p q: z(p) - z(q) < 12.05 mm
+
     # volume (divergence theorem). A point inside the part instead of the origin makes it faster: dot(p - (20 mm, 15 mm, 10 mm), area(p)) / 3
     require total V = dot(p, area(p)) / 3 over p: 22428 mm^3 < V < 22431 mm^3
     # only as sharp as the file: on a thin part whose faces miss each other at the edges, leave 1 in 1000 on either side
@@ -43,6 +46,9 @@ sides, and write the cosine or sine as a number.
       let r2 = (x(p) - 20 mm)^2 + (y(p) - 7 mm)^2:
       r2 > (4.995 mm)^2
       and (r2 < (5.01 mm)^2 or r2 > (6.5 mm)^2 or z(n(p))^2 > 0.5 * dot(n(p), n(p)))
+
+    # a shaft of 9.98 mm diameter along z at (20, 7) goes through and touches nothing
+    require every p: (x(p) - 20 mm)^2 + (y(p) - 7 mm)^2 > (4.99 mm)^2
 
     # every wall leans at least 1 degree off the pull direction z: sin(1 degree)^2 = 0.0003046
     require every p: z(n(p))^2 > 0.0003046 * dot(n(p), n(p))
@@ -60,12 +66,16 @@ sides, and write the cosine or sine as a number.
     # a 4 mm ball slides along a hole without touching
     require every t from -10 mm to 30 mm: every p: let d = p - (20 mm, 7 mm, t): dot(d, d) > (4 mm)^2
 
+Gears that turn together: asking about every pair of points at every angle is slow. `tools/rack.py` writes a requirement with a moving zigzag line between
+the teeth instead, which settles in seconds (`examples/gears-turn.req`). If that one is false, it only means that this line does not separate them.
+
 More in `geo/req`.
 
 ## Answers
 
 - `PROVEN` and `logic: ACCEPTED`: AnTT accepted a proof of the requirement for these surfaces. Only this line counts, not the finder's word.
-- `FAIL, the opposite is proven` and `logic: ACCEPTED`: it is false, with a proof, and the spot is shown.
+- `FAIL, the opposite is proven` and `logic: ACCEPTED`: it is false, with a proof, and the spot is shown. For a total there is no spot,
+  so nothing follows `at`. A number from a range without `mm` is shown scaled, not as you wrote it.
 - `FAIL, by a spot only`: a spot where it does not hold was computed, but no proof was found. Treat it as false and look there.
 - `UNPROVEN`: not settled. The place where it got stuck is shown. Often the requirement is true with no room to spare: a face that lies exactly on
   the limit cannot be separated from it. Leave 0.001 mm. Or give it more seconds.
