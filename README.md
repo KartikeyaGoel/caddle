@@ -38,7 +38,7 @@ Every miss, and what was cleared by hand afterwards: [the full result](geo/UNSEE
 
 ## Install
 
-macOS or Linux (only macOS is tested so far). The first build takes a while and about 4 GB of memory. You need git, `jq`, [Rust](https://rustup.rs) and conda ([miniforge](https://github.com/conda-forge/miniforge)).
+macOS or Linux (only macOS is tested so far). Installing takes about 10 minutes and 4 GB of memory, plus the conda download. You need git, `jq`, [Rust](https://rustup.rs) and conda ([miniforge](https://github.com/conda-forge/miniforge)).
 
 ```bash
 conda create -y -n caddle -c conda-forge python=3.13 pythonocc-core=7.9.3 numpy

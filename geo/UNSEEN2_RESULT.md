@@ -6,10 +6,10 @@ The code was locked at 08:44 (geo/frozen2.sha) and has not changed since. The ru
 |---|---|---|---|
 | No false accept | 56 false claims on single parts: all 56 disproven, 0 accepted | 0 | pass |
 | No surface the wrong way round | 0 backwards. 9 directions were flagged on 4 bodies, all cleared by hand (below) | 0 | pass, after a look by hand |
-| No shape read wrongly | 1 body of 838 is over the volume bar: simulator-hull body 0, by 5 in 10^4 | 0 | **MISS** |
+| No shape read wrongly | 1 body of the 836 measured is over the volume bar: simulator-hull body 0, by 5 in 10^4 | 0 | **MISS** |
 | Read | 837 of 838 solids, 48 of 49 files | 90% | pass |
 | Settled | 25 of 29 single parts (86%) with size, volume and wall all settled | 80% | pass |
-| Overlap | 4 gear assemblies with every pair settled: gear-and-pinion (1 pair), aircharge-gear-box (5), osford-2phase-gearbox (2), flydrive-worm (20). crane-gearbox has one pair out of time. creo-sun-planet and cycloidal-compound still running | 1 assembly | pass |
+| Overlap | 141 of 147 pairs of neighbours settled, in 7 gear assemblies; 4 of the 7 in full: gear-and-pinion (1 pair), aircharge-gear-box (5), osford-2phase-gearbox (2), flydrive-worm (20) | 1 assembly | pass |
 
 ## The miss: simulator-hull body 0
 
@@ -38,6 +38,9 @@ This was done after seeing the results, so judge it for yourself.
 - **remix-socket-slider:** the reader crashes on it. OpenCASCADE calls its only solid invalid.
 - **airnote-bottom-case, x-carriage-sheet:** the wall claim ran out of time (60 s).
 - **speedboat-jet-impeller:** the wall claim came back unproven after 30 s.
+- **Pairs in gear assemblies:** out of time for 3 of 20 in crane-gearbox (body 3 against 4, 7 and 8), 1 of 24 in creo-sun-planet and 1 of 75 in
+  cycloidal-compound. One more there has a computed spot where it fails, but no proof (OpenCASCADE agrees: 11.8 mm^3 shared). Of the 141 settled, 17 are proven to run into each other. OpenCASCADE's shared volume
+  contradicts none of the 141. The eighth assembly, faulhaber-22gpt-2stage, has no two bodies that come close enough to ask.
 - **leader-arm** (volume 6 in 10^5) and **airnote-bottom-case** (3 in 10^5): inside the bar for launch, outside the finer one of 1 in 10^5. Their faces miss each other by 0.015 and 0.036 mm.
 - **osford-2phase-gearbox body 0:** the second method ran out of time. Its other two bodies are clean. Not measured, so not counted as right.
 
